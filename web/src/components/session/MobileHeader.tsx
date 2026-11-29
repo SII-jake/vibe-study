@@ -4,6 +4,7 @@ import { useTranslate } from '../../i18n/index.js'
 import { newChat } from '../../services/chat/store.js'
 import { IconButton } from '../base/IconButton.js'
 import { openMobileSider } from '../sider/mobileSiderState.js'
+import { ViewSwitcher } from '../../app/ViewSwitcher.js'
 import styles from './MobileHeader.module.css'
 
 /** 移动端顶栏：左侧菜单打开侧边栏；会话页再显示标题与开启新对话。
@@ -20,6 +21,8 @@ export const MobileHeader = ({ title, start }: { title?: string; start?: ReactNo
         aria-label={t('expandSiderbarButton')}
         onClick={openMobileSider}
       />
+      {/* 手机上没有常驻侧栏，切换器必须直接露在顶栏，否则实验区无从进入 */}
+      <ViewSwitcher />
       {start ?? null}
       {title === undefined ? null : (
         <>

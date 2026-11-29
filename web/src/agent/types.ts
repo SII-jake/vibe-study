@@ -29,6 +29,13 @@ export type AgentSessionSummary = {
   time?: { created?: number; updated?: number }
   controlProfile?: string
   interaction?: { mode?: string; source?: string }
+  /** 工作区身份：读会话里的文件必须带 id + generation */
+  workspace?: { id?: string; generation?: number } | null
+  /** 会话当前模型：selected.model 才是生效值 */
+  modelSelection?: {
+    revision?: number
+    selected?: { model?: { providerID?: string; modelID?: string } }
+  }
 }
 
 // ---------- Part：消息内容的联合 ----------
@@ -48,6 +55,8 @@ export type AgentReasoningPart = {
   messageID: string
   type: 'reasoning'
   text: string
+  /** 判断是否已想完的唯一依据：有 end 才是结束 */
+  time?: { start?: number; end?: number }
 }
 
 export type AgentToolState =

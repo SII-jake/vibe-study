@@ -70,6 +70,12 @@ Synergy 是另一类东西：智能体系统，能调用工具（下载仓库、
 | `POST /api/agent/questions/:id/reject` | `POST /question/{id}/reject` | 忽略提问 |
 | `GET /api/agent/permissions` | `GET /permission` | 待处理权限清单（重连兜底） |
 | `POST /api/agent/permissions/:id/reply` | `POST /permission/{id}/reply` | 权限答复 |
+| `GET /api/agent/sessions/:id` | `GET /session/{id}` | 单会话详情；**当前模型只能从这里拿** |
+| `PATCH /api/agent/sessions/:id` | `PATCH /session/{id}` | 改档位；只放 `controlProfile` 一个字段 |
+| `GET /api/agent/models` | `GET /provider/catalog-page?connectedOnly=true` | 可选模型，必开 `connectedOnly` |
+| `GET /api/agent/agents` | `GET /agent` | 可选 agent，转发层裁剪 |
+| `GET /api/agent/profiles` | `GET /control-profiles` | 权限档位清单 |
+| `GET /api/agent/files` | `GET /workspace/files/read` | 读工作区文件，三个参数必填 |
 
 两条鉴权事实：路径落在 `/api/` 前缀下，`apiNeedsAuth` 自动覆盖，`auth.mjs` 无需改动；SSE 响应带 `X-Accel-Buffering: no`，nginx 认这个头，18003 的站点配置也不必改。
 
@@ -93,18 +99,60 @@ Synergy 是另一类东西：智能体系统，能调用工具（下载仓库、
 
 `/global/session` 不按来源过滤：实测本机最近 30 条全部是 `scope.type: project`，`category` 均未下发。"最近"就是"按 updated 倒序的最近活动"，其它入口发起的会话若出现也一并显示，不做剔除。
 
+### 选择器：模型 / Agent / 权限
+
+三个选择器都收在输入框胶囊内部的下沿一行：只影响"下一条消息怎么跑"，不写进消息正文。
+
+三者层级不同，不能一并当成"会话设置"：
+
+| 选择器 | 作用域 | 落到哪个请求 |
+|---|---|---|
+| Agent | **每条消息** | `POST /input` 的 body 带 `agent` |
+| 权限档位 | **会话级** | `PATCH /session/{id}` 的 `controlProfile` |
+| 模型 | **会话级** | `PUT /session/{id}/model-selection` |
+
+两处规模问题决定了必须裁剪，且都是实测数字：
+
+- **模型目录全量 1200 个 / 37 个 provider**，手机上无从选起。加 `connectedOnly=true` 后只剩 **90 个 / 6 个 provider**，搜索走上游 `query`（实测搜 `kimi` 命中 8 个）。另外 `limit` 上限是 100，传 200 直接返回 0 条且不报错。
+- **`/agent` 返回 54 个 / 524 KB**，每条都带完整系统提示词（pico 单条 prompt 就 2 KB）。转发层剥掉 `prompt`、只留 `name` + `description`，并筛掉不该给人选的：`hidden` 是内部专用（compaction、title、summary 等），`subagent` 是被委派的执行者而非主对话。结果从 54 个降到 **3 个（pico / atlas / forge）、844 字节**。
+
+档位的 `label` 与 `description` 由上游维护、原样透传，客户端不写死文案——三个档位的措辞会随产品调整。
+
+**默认值口径**（这是实现时出过一次错的地方）：选择器显示"实际生效的那个"，不拿清单首项顶替。用户选过就用用户的；没选过就跟历史里实际跑过的 agent（`message.updated` 的 `agent` 字段）；两边都没有才留空，交给上游自己的默认。曾把默认值设成清单首项，后果是历史会话（跑的是 atlas）显示成 pico，且用户什么都没点，下一条消息也被显式钉成 pico——等于替上游做了主。
+
+同理，`POST /session` 的 `controlProfile` 不再由服务端写死 `full_access`：接受三个合法值，不传或传错才回落 `full_access`（实验区无人值守，停在 guarded 会卡住等人批准）。
+
 ### Part 到界面
 
 | Part | 呈现 |
 |---|---|
 | `TextPart` | 正文，流式追加 |
-| `ReasoningPart` | 折叠的思考块 |
+| `ReasoningPart` | 折叠的思考块；按 `time.end` 区分进行中与已结束 |
 | `ToolPart` | 工具卡片：名称 + `workBrief` + 四态 + 可展开的 input/output |
 | `StepStartPart` | 分段线 |
 | `StepFinishPart` | 步骤脚注：cost、tokens |
 | `PatchPart` / `AttachmentPart` / `RetryPart` | 暂不呈现 |
 
 `ToolPart.state` 为 `pending` / `generating` / `running` / `completed` / `error` 五态。`completed` 需处理 `outputTruncated`（超长被截断要明说）；`error` 的 `reason: "cancelled"` 显示为"已取消"而非失败。工具卡片是"看它做实验"的实体，默认折叠、点击展开。
+
+### 正文里的文件链接
+
+agent 交文件时通常只在正文写一个相对路径（如 `[x.md](x.md)`），**不是 `attachment` part**——实测那个会话里 `attachment` 数量为 0。相对地址会被 markdown 渲染层拼成 `https://x.md`，点开必然打不开。
+
+修法不靠猜测文件语义，而是补一条读取通道，并用 context 控制作用面：
+
+| 环节 | 处理 |
+|---|---|
+| 转发 | `GET /api/agent/files` → `GET /workspace/files/read` |
+| 识别 | 只认相对路径；外链、`mailto:`、`#锚点`、绝对路径一律交给浏览器 |
+| 渲染 | 注入处理者时渲染成按钮（取字节后下载）；未注入时保持原 `<a>` |
+| 作用面 | 只有实验区注入，聊天视图不注入，行为完全不变 |
+
+不走 `/workspace/files/content`：那个端点**只支持 PDF**，实测对 `.md` 直接 400 `Unsupported preview`。
+
+`workspaceID`、`workspaceGeneration`、`path` 三个参数上游都必填，转发层先校验再转发，免得把半截请求发上去换一个含义模糊的 400。`workspaceGeneration` 取值 `0` 是合法的，不能被当成缺省丢掉。
+
+下载用 `Blob` + `<a download>` 而非 data URL：后者在手机浏览器上受长度限制。
 
 ### 事件
 
@@ -168,6 +216,16 @@ Synergy 自带状态事件的序号与重放日志，续传是它原生支持的
 ### 权限卡片
 
 `permission.asked` 提供 `id`、`sessionID`、`permission`、`patterns[]`、`metadata`，可选 `tool`。回复体为 `{reply: "once" | "session" | "always" | "reject", message?}`。默认档已定 `full_access`，此卡片是兜底：正常不出现，出现即说明该会话带了别的 profile。
+
+### 草稿会话
+
+点「新建」不在上游落会话：一条消息都没发就 `createSession`，会让「最近」列表被空壳塞满。用户口径是"一条消息都没发送，这个 session 就还没有真的被创建出来"。
+
+因此新建只进本地草稿态（`draft = true`，`sessionID` 为空），真正创建推迟到首次发送，建好后立刻把这条消息发进去。草稿期间的选择不丢：档位与模型只记本地（此时没有可 PATCH 的对象），档位随建会话请求带上，模型在建好会话后补落一次（模型是会话级设置，而 `openSession` 会按上游详情重置它，所以补落必须在之后）。
+
+三处必须一并处理，否则草稿态自相矛盾：输入框在 `sessionID === ''` 时是禁用的（草稿时正是要发第一条，得解禁）；正文区只判 `session === null` 会一片空白（草稿是空状态而非 null，得按"无 part"也渲染空提示）；切项目时只清 `sessionID`/`session` 会让草稿跟着跨项目（连 `draft` 一起清）。
+
+建会话失败时不把消息发到不存在的会话，只报错。
 
 ### 存储
 

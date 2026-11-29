@@ -29,9 +29,12 @@ const fmt = (time?: number) => {
 export const AgentSider = ({
   onNewSession,
   onPickProject,
+  open = false,
 }: {
   onNewSession: (scopeID: string) => void
   onPickProject: (scopeID: string) => void
+  /** 移动端抽屉是否展开；桌面端常驻，忽略该值 */
+  open?: boolean
 }) => {
   const t = useTranslate()
   const projects = useAgentStore((state) => state.projects)
@@ -43,7 +46,7 @@ export const AgentSider = ({
   const projectsError = useAgentStore((state) => state.projectsError)
 
   return (
-    <div className={styles.sider}>
+    <div className={`${styles.sider} ${open ? styles.siderOpen : ''}`}>
       {/* 与聊天侧栏同位置：两边都能看到切换器，不至于进了实验区就出不去 */}
       <div className={styles.switchWrap}>
         <ViewSwitcher />
@@ -87,11 +90,10 @@ export const AgentSider = ({
         <div key={project.id}>
           <button
             type="button"
-            className={`${styles.row} ${project.id === scopeID ? styles.rowActive : ''}`}
+            className={`${styles.projectRow} ${project.id === scopeID ? styles.projectRowActive : ''}`}
             onClick={() => onPickProject(project.id)}
           >
-            <span className={styles.rowTitle}>{project.name || project.id}</span>
-            <span className={styles.rowMeta}>{project.local?.directory ?? ''}</span>
+            <span className={styles.projectName}>{project.name || project.id}</span>
           </button>
           {project.id !== scopeID ? null : sessions.length === 0 ? (
             <div className={styles.rowMeta} style={{ paddingLeft: 10 }}>
@@ -102,8 +104,7 @@ export const AgentSider = ({
               <button
                 key={session.id}
                 type="button"
-                className={`${styles.row} ${session.id === sessionID ? styles.rowActive : ''}`}
-                style={{ paddingLeft: 20 }}
+                className={`${styles.sessionRow} ${session.id === sessionID ? styles.rowActive : ''}`}
                 onClick={() => void openSession(session.id, project.id)}
               >
                 <span className={styles.rowTitle}>{session.title || session.id}</span>

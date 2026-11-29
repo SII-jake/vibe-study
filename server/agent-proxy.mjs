@@ -18,6 +18,9 @@ const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024
 /** 路径段只接受安全字符：挡住斜杠、点段与编码后的分隔符。 */
 const SEGMENT = /^[A-Za-z0-9_-]+$/
 
+/** 权限档位的合法值，与上游 ControlProfile 枚举一致。 */
+const CONTROL_PROFILES = ['guarded', 'autonomous', 'full_access']
+
 function sendJson(response, status, payload) {
   const body = JSON.stringify(payload)
   response.writeHead(status, {
@@ -89,8 +92,71 @@ const ROUTES = [
     method: 'POST',
     match: (parts) => (parts.length === 1 && parts[0] === 'sessions' ? {} : null),
     rewrite: (_m, { query }) => ({ path: '/session', query: queryOf(query, SCOPE_KEYS) }),
-    // 档位由服务端钉死：客户端传什么都不算数，避免被改回 guarded 后卡住等人批准
-    transformBody: (body) => ({ ...body, controlProfile: 'full_access' }),
+    // 档位可由客户端指定（输入框里有选择器），但只认三个合法值；
+    // 不传或传错一律回落 full_access——实验区全程无人值守，guarded 会卡住等人批准。
+    transformBody: (body) => {
+      const out = { ...body }
+      const requested = body && typeof body.controlProfile === 'string' ? body.controlProfile : ''
+      out.controlProfile = CONTROL_PROFILES.includes(requested) ? requested : 'full_access'
+      return out
+    },
+  },
+  {
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'agents' ? {} : null),
+    /**
+     * 可选 agent 清单。
+     *
+     * 上游 /agent 实测返回 54 个 / 524 KB，每条都带完整系统提示词（pico 单条
+     * prompt 就 2 KB）。原样给手机会白花几百 KB 流量，还可能撑爆内存。
+     * 这里不只裁剪字段，还要筛掉不该给人选的：hidden 是内部专用（compaction、
+     * title、summary 等），subagent 是被委派的执行者，不是主对话的选择。
+     */
+    rewrite: (_m, { query }) => ({ path: '/agent', query: queryOf(query, SCOPE_KEYS) }),
+    transformResponse: (payload) => {
+      if (!Array.isArray(payload)) return payload
+      return payload
+        .filter((item) => item && item.hidden !== true && item.mode === 'primary')
+        .map((item) => ({
+          name: item.name,
+          description: typeof item.description === 'string' ? item.description : '',
+        }))
+    },
+  },
+  {
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'profiles' ? {} : null),
+    // 只有三条，原样转发：label 与 description 是给人看的，由上游统一维护
+    rewrite: () => ({ path: '/control-profiles', query: '' }),
+  },
+  {
+    method: 'PATCH',
+    match: (parts) => (parts.length === 2 && parts[0] === 'sessions' ? { sessionID: parts[1] } : null),
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+    /**
+     * 改会话档位。PATCH 同一个端点还能改标题、标签、归档、模型覆盖，
+     * 这里只放档位一个字段——本视图没有那些操作，放开等于给客户端多开权限面。
+     */
+    transformBody: (body) => {
+      const requested = body && typeof body.controlProfile === 'string' ? body.controlProfile : ''
+      if (!CONTROL_PROFILES.includes(requested)) {
+        return { invalid: `controlProfile 只能是 ${CONTROL_PROFILES.join(' / ')}` }
+      }
+      return { controlProfile: requested }
+    },
+  },
+  {
+    method: 'GET',
+    // 单会话详情。不能靠 /global/session 顶替：它只回 id/scope/title/time/lastExchange
+    // 五个字段，没有 modelSelection，界面因而显示不出当前模型。
+    match: (parts) => (parts.length === 2 && parts[0] === 'sessions' ? { sessionID: parts[1] } : null),
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
   },
   {
     method: 'GET',
@@ -127,6 +193,57 @@ const ROUTES = [
       path: `/session/${sessionID}/abort`,
       query: queryOf(query, SCOPE_KEYS),
     }),
+  },
+  {
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'files' ? {} : null),
+    /**
+     * 读工作区文件。三个参数都是上游必填，缺一个就打不通；这里先校验再转发，
+     * 免得把半截请求发上去换一个含义模糊的 400。
+     *
+     * 不走 /workspace/files/content：那个端点只支持 PDF，实测对 .md 直接回
+     * 400 Unsupported preview；/workspace/files/read 才是通用读取。
+     */
+    rewrite: (_m, { query }) => {
+      const required = ['workspaceID', 'workspaceGeneration', 'path']
+      const missing = required.filter((key) => (query.get(key) ?? '') === '')
+      if (missing.length > 0) return { invalid: `缺少参数：${missing.join('、')}` }
+      const keys = [...SCOPE_KEYS, ...required, 'offset', 'limit', 'mode']
+      return { path: '/workspace/files/read', query: queryOf(query, keys) }
+    },
+  },
+  {
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'models' ? {} : null),
+    // connectedOnly 必开：全量目录是 1200 个模型 / 37 个 provider，手机上无从选起；
+    // 只放已连接的 provider，实测只剩 90 个。
+    rewrite: (_m, { query }) => {
+      const params = new URLSearchParams({ connectedOnly: 'true' })
+      for (const key of [...SCOPE_KEYS, 'query']) {
+        const value = query.get(key)
+        if (value !== null && value !== '') params.set(key, value)
+      }
+      return { path: '/provider/catalog-page', query: params.toString() }
+    },
+  },
+  {
+    method: 'PUT',
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'model'
+        ? { sessionID: parts[1] }
+        : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/model-selection`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+    // 只放模型身份与思考档；别的字段一律不替客户端捎带上去
+    transformBody: (body) => {
+      const out = {}
+      if (body && typeof body.model === 'object' && body.model !== null) out.model = body.model
+      if (body && typeof body.thinking === 'object' && body.thinking !== null) out.thinking = body.thinking
+      if (body && typeof body.expectedRevision === 'number') out.expectedRevision = body.expectedRevision
+      return out
+    },
   },
   {
     method: 'GET',
@@ -199,6 +316,10 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
     }
 
     const target = route.rewrite(route.match(parts), { query: url.searchParams })
+    if (target.invalid) {
+      sendJson(response, 400, { error: target.invalid })
+      return true
+    }
     const upstreamUrl = `${baseUrl}${target.path}${target.query ? `?${target.query}` : ''}`
 
     const headers = { Accept: request.headers.accept ?? '*/*' }
@@ -225,7 +346,13 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
           sendJson(response, 400, { error: '请求体不是合法 JSON' })
           return true
         }
-        body = JSON.stringify(route.transformBody ? route.transformBody(parsed) : parsed)
+        const next = route.transformBody ? route.transformBody(parsed) : parsed
+        // transformBody 可以拒收（值不合法）：直接 400，别把半截请求打到上游
+        if (next && typeof next === 'object' && typeof next.invalid === 'string') {
+          sendJson(response, 400, { error: next.invalid })
+          return true
+        }
+        body = JSON.stringify(next)
         headers['Content-Type'] = 'application/json'
       }
     }
@@ -291,10 +418,23 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
     }
     response.off('close', abort)
 
+    // 响应裁剪：有的上游响应太大且带无用字段（如 /agent 的 524 KB 提示词），
+    // 只在这种情况下改写；其余仍原样透传，保持状态码与体不被篡改。
+    let outType = contentType
+    if (route.transformResponse && upstream.ok) {
+      try {
+        const rewritten = route.transformResponse(JSON.parse(payload.toString('utf8')))
+        payload = Buffer.from(JSON.stringify(rewritten))
+        outType = 'application/json; charset=utf-8'
+      } catch {
+        // 不是 JSON 就保持原样，让客户端看到真实响应而不是被吃掉
+      }
+    }
+
     // 状态码与响应体原样透传：502 的 tunnel not connected / target unreachable
     // 是既有语义，客户端据此提示「主机离线」，不要改写。
     const headersOut = {
-      'Content-Type': contentType,
+      'Content-Type': outType,
       'Content-Length': payload.length,
       'Cache-Control': 'no-store',
     }

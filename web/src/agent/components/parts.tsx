@@ -8,7 +8,8 @@
 import { useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
-import { describeToolState } from '../parts.js'
+import { Markdown } from '../../components/markdown/Markdown.js'
+import { describeReasoningView, describeToolState } from '../parts.js'
 import type {
   AgentPart,
   AgentReasoningPart,
@@ -36,22 +37,58 @@ const show = (value: unknown): string => {
   }
 }
 
-export const PartText = ({ part }: { part: AgentTextPart }) => (
-  <p className={styles.text}>{part.text}</p>
-)
+/**
+ * 正文：与聊天视图共用同一个 Markdown 渲染器。
+ *
+ * 原先用 <p> + white-space: pre-wrap，结果 **加粗**、列表、代码块全变成字面
+ * 符号——agent 的回答本来大量是格式化文本，不渲染等于不可读。
+ */
+export const PartText = ({ part }: { part: AgentTextPart }) => {
+  if (part.text.trim() === '') return null
+  return (
+    <Markdown
+      className="ds-assistant-message-main-content"
+      content={part.text}
+      loading={false}
+      cacheKey={part.id}
+      disableLink={false}
+    />
+  )
+}
 
+/**
+ * 思考过程：默认收成一行淡字（参考 Synergy 的 compact-reasoning），
+ * 点开才展开全文。它不该和回答一样醒目——那是过程，不是结论。
+ */
 export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
-  if (part.text.trim() === '') return null
+  const view = describeReasoningView(part)
+  if (view.empty) return null
+
+  // 进行中给的是一颗跳动的点，结束时换成一个静态标记：
+  // 只看"有没有文字"会让两种情况长得一样，用户会以为 agent 卡住不动了。
+  const label = view.settled
+    ? open
+      ? t('agentReasoningHide')
+      : t('agentReasoningShow')
+    : t('agentReasoningThinking')
+
   return (
-    <div>
-      <button type="button" className={styles.toolHead} onClick={() => setOpen(!open)}>
-        <span className={styles.toolBrief}>
-          {open ? t('agentReasoningHide') : t('agentReasoningShow')}
-        </span>
+    <div className={styles.reasoningBlock}>
+      <button
+        type="button"
+        className={styles.reasoningTrigger}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span
+          className={view.settled ? styles.reasoningDot : styles.reasoningDotPulse}
+          aria-hidden
+        />
+        <span>{label}</span>
       </button>
-      {open ? <div className={styles.reasoning}>{part.text}</div> : null}
+      {open ? <div className={styles.reasoningBody}>{part.text}</div> : null}
     </div>
   )
 }

@@ -17,11 +17,22 @@ import type {
 /** 会话状态机：idle 才有意义地"停"，其余都在动。 */
 export type AgentStatus = 'idle' | 'busy' | 'retry' | 'paused'
 
+export type MessageRole = 'user' | 'assistant' | 'unknown'
+
 export type AgentSessionState = {
   sessionID: string
   /** part 的渲染顺序：首次出现即定位，后续更新只替换内容。 */
   order: string[]
   parts: Record<string, AgentPart>
+  /** 每条消息的角色：靠 message.updated 补齐，缺省 unknown（不猜成 assistant）。 */
+  roles: Record<string, MessageRole>
+  /**
+   * 最近一条消息实际用的 agent。
+   *
+   * 选择器要显示"这个会话在用什么"，不能拿清单首项顶替——历史会话可能跑的是
+   * atlas，显示成 pico 会让下一条消息悄悄换人。空串表示还不知道。
+   */
+  lastAgent: string
   status: AgentStatus
   /** 待处理提问，按 requestID 索引。 */
   questions: Record<string, QuestionRequest>
@@ -36,6 +47,8 @@ export function createAgentSessionState(sessionID: string): AgentSessionState {
     sessionID,
     order: [],
     parts: {},
+    roles: {},
+    lastAgent: '',
     status: 'idle',
     questions: {},
     permissions: {},
@@ -63,6 +76,20 @@ export function applyAgentEvent(state: AgentSessionState, event: AgentEvent): Ag
       // 首次出现即占位，之后原地替换：流式只改内容，顺序稳定
       const order = Object.hasOwn(state.parts, part.id) ? state.order : [...state.order, part.id]
       return { ...state, order, parts: { ...state.parts, [part.id]: part } }
+    }
+    case 'message.updated': {
+      // 角色只从消息本体取：part 上没有 role，硬猜会让用户消息被画成回答
+      const info = asRecord(properties.info)
+      if (asString(info.sessionID) !== state.sessionID) return state
+      const id = asString(info.id)
+      const role = asString(info.role)
+      if (id === '' || (role !== 'user' && role !== 'assistant')) return state
+      // 实际用的 agent 只由 assistant 消息记录；用户消息不带 agent 字段，
+      // 不能因此把已知值清空。
+      const agent = asString(info.agent)
+      const nextAgent = role === 'assistant' && agent !== '' ? agent : state.lastAgent
+      if (state.roles[id] === role && state.lastAgent === nextAgent) return state
+      return { ...state, roles: { ...state.roles, [id]: role }, lastAgent: nextAgent }
     }
     case 'message.part.removed': {
       const partID = asString(properties.partID)
@@ -123,6 +150,76 @@ export function applyAgentEvent(state: AgentSessionState, event: AgentEvent): Ag
     default:
       return state
   }
+}
+
+// ---------- 思考块状态 ----------
+
+export type ReasoningView = {
+  /** 空思考不渲染 */
+  empty: boolean
+  /** true = 已经想完（有 time.end）；false = 仍在进行中 */
+  settled: boolean
+}
+
+/**
+ * 判断一条思考是否已经结束。
+ *
+ * 必须看 time.end：part 的文本在流式过程中就逐步到齐了，只看 text 非空会让
+ * "已经想完"和"正在想"长得一模一样——用户会以为 agent 卡住了。
+ */
+export function describeReasoningView(part: {
+  text?: string | null
+  time?: { start?: number; end?: number } | null
+}): ReasoningView {
+  const empty = (part.text ?? '').trim() === ''
+  const end = part.time?.end
+  return { empty, settled: typeof end === 'number' }
+}
+
+/**
+ * 选择器该显示哪个 agent。
+ *
+ * 用户选过的优先；没选过就跟"这个会话实际在跑的那个"——拿清单首项顶替会让
+ * 历史会话（跑的是 atlas）显示成 pico，下一条消息随之悄悄换人。
+ * 两边都没有就留空，交给上游用它自己的默认。
+ */
+export function resolveAgentChoice(userPick: string, lastAgent: string): string {
+  if (userPick !== '') return userPick
+  return lastAgent
+}
+
+// ---------- 消息分组 ----------
+
+export type AgentMessageGroup = {
+  messageID: string
+  role: MessageRole
+  parts: AgentPart[]
+}
+
+/**
+ * 把平铺的 part 按所属消息折叠成"一轮发言"。
+ *
+ * 为什么需要：part 是流式的最小单位，直接平铺会把用户提问和 agent 的回答连成
+ * 一片，读的人分不清谁在说话。分组顺序沿用 part 首次出现的顺序，保证与流式
+ * 到达的次序一致。
+ */
+export function groupPartsByMessage(state: AgentSessionState): AgentMessageGroup[] {
+  const groups: AgentMessageGroup[] = []
+  const index = new Map<string, AgentMessageGroup>()
+
+  for (const id of state.order) {
+    const part = state.parts[id]
+    if (!part) continue
+    let group = index.get(part.messageID)
+    if (!group) {
+      group = { messageID: part.messageID, role: state.roles[part.messageID] ?? 'unknown', parts: [] }
+      index.set(part.messageID, group)
+      groups.push(group)
+    }
+    group.parts.push(part)
+  }
+
+  return groups
 }
 
 // ---------- 工具卡片的呈现 ----------

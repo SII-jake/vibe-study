@@ -1,5 +1,7 @@
 import type { Image, Link as LinkNode } from 'mdast'
 import { memo, type ReactNode } from 'react'
+import { describeFileTarget } from '../../agent/files.js'
+import { useFileLink } from './fileLinkContext.js'
 
 const sanitizeUrl = (url: string) => {
   // 如果URL没有协议，添加默认的https协议
@@ -33,6 +35,23 @@ export const Link = memo(function Link({
   // 邮件地址显示链接文字。
   if (node.url.startsWith('mailto:')) {
     return children
+  }
+
+  // 相对路径在实验区指向宿主工作区的真实文件，浏览器打不开（会被拼成
+  // https://x.md）。注入处理者时改成回调；未注入（聊天视图）保持原行为。
+  const fileLink = useFileLink()
+  const target = describeFileTarget(node.url)
+  if (fileLink && target.kind === 'workspace') {
+    return (
+      <button
+        type="button"
+        className="ds-file-link"
+        title={node.title || target.path}
+        onClick={() => fileLink(target.path)}
+      >
+        {children}
+      </button>
+    )
   }
 
   // URL 解析失败时 href 为空，链接文字仍可显示。

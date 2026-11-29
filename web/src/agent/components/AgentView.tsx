@@ -4,16 +4,22 @@
  * 不读写聊天视图的 store、IndexedDB 与 /api/nodes——两套引擎各自的权威不同，
  * 混在一起会让"保存/同步"的语义变得无法解释。
  */
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { Button } from '../../components/base/Button.js'
+import { IconMenuOutline20 } from '../../components/base/icons.js'
+import { useIsMobile } from '../../app/viewport.js'
 import * as api from '../api.js'
 import { initAgent, useAgentStore } from '../store.js'
 import { AgentComposer } from './AgentComposer.js'
 import { AgentSider } from './AgentSider.js'
+import { ModelPicker } from './ModelPicker.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
 import { renderPart } from './parts.js'
+import { groupPartsByMessage } from '../parts.js'
+import { decodeFileResponse, toDownloadPayload, triggerDownload } from '../files.js'
+import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
 import styles from './Agent.module.css'
 
 const STATUS_KEY = {
@@ -34,6 +40,56 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
   const openScope = useAgentStore((state) => state.openScope)
   const newSession = useAgentStore((state) => state.newSession)
   const reset = useAgentStore((state) => state.reset)
+  const closeSession = useAgentStore((state) => state.closeSession)
+  const workspace = useAgentStore((state) => state.workspace)
+  const isMobile = useIsMobile()
+
+  /**
+   * 正文里的相对路径 → 向 Synergy 取字节 → 触发下载。
+   *
+   * 相对路径指向宿主工作区里的真实文件，浏览器打不开（会被拼成 https://x.md）；
+   * 没有工作区时直接提示，不发出注定失败的请求。
+   */
+  const openFile = (path: string) => {
+    if (!workspace || scopeID === '') {
+      useAgentStore.setState({ error: t('agentFileNoWorkspace') })
+      return
+    }
+    void api
+      .readWorkspaceFile(scopeID, workspace, path)
+      .then((body) => {
+        const content = decodeFileResponse(body, path)
+        const payload = toDownloadPayload(content)
+        if ('error' in payload) {
+          useAgentStore.setState({
+            error: t('agentFileUnavailable', { reason: payload.error }),
+          })
+          return
+        }
+        triggerDownload(payload)
+      })
+      .catch((cause) => {
+        useAgentStore.setState({
+          error: t('agentFileUnavailable', {
+            reason: cause instanceof Error ? cause.message : String(cause),
+          }),
+        })
+      })
+  }
+  /** 移动端侧栏抽屉：默认收起，否则正文只剩一百多像素 */
+  const [siderOpen, setSiderOpen] = useState(false)
+
+  // 贴底跟随：agent 在流式输出时内容持续增长，不跟就会被甩在后面；
+  // 但用户主动上滑查看历史时不抢滚动（与聊天视图同一取舍）。
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+  const partCount = session ? session.order.length : 0
+
+  useEffect(() => {
+    const element = scrollRef.current
+    if (!element || !stickRef.current) return
+    element.scrollTop = element.scrollHeight
+  }, [partCount, session?.status, sessionID])
 
   useEffect(() => {
     void initAgent()
@@ -75,6 +131,16 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
   return (
     <div className={styles.view}>
       <div className={styles.topBar}>
+        {isMobile ? (
+          <button
+            type="button"
+            className={styles.menuButton}
+            aria-label={t('expandSiderbarButton')}
+            onClick={() => setSiderOpen(true)}
+          >
+            <IconMenuOutline20 />
+          </button>
+        ) : null}
         <span className={styles.topTitle}>{title || t('viewAgent')}</span>
         <span className={styles.topSub}>
           {session ? t(STATUS_KEY[session.status]) : ''}
@@ -83,6 +149,7 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
           <span className={styles.topSub}>{t('agentOffline')}</span>
         ) : null}
         <span style={{ flex: 1 }} />
+        {session ? <ModelPicker /> : null}
         <Button variant="outlined" size="s" onClick={onLeave}>
           {t('viewChat')}
         </Button>
@@ -91,22 +158,60 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
       {error ? <div className={styles.errorBar}>{error}</div> : null}
 
       <div className={styles.body}>
+        {isMobile && siderOpen ? (
+          <div className={styles.siderMask} onClick={() => setSiderOpen(false)} />
+        ) : null}
         <AgentSider
-          onNewSession={(scope) => void newSession(scope)}
+          open={siderOpen}
+          onNewSession={(scope) => {
+            void newSession(scope)
+            setSiderOpen(false)
+          }}
           onPickProject={(scope) => {
+            // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
+            closeSession()
             void openScope(scope)
-            useAgentStore.setState({ sessionID: '', session: null })
+            setSiderOpen(false)
           }}
         />
         <div className={styles.main}>
-          <div className={styles.scroll}>
-            {session === null ? (
+          <div
+            ref={scrollRef}
+            className={styles.scroll}
+            onScroll={(event) => {
+              const element = event.currentTarget
+              stickRef.current =
+                element.scrollHeight - element.scrollTop - element.clientHeight < 40
+            }}
+          >
+            <FileLinkContext.Provider value={openFile}>
+            <div className={styles.column}>
+            {/* 草稿态 session 是空状态而不是 null，光判 null 会让正文一片空白；
+                没有任何 part 时同样按空态渲染 */}
+            {session === null || session.order.length === 0 ? (
               <div className={styles.empty}>
                 <span>{t('agentEmptyHint')}</span>
               </div>
             ) : (
               <>
-                {session.order.map((id) => renderPart(session.parts[id]))}
+                {groupPartsByMessage(session).map((group) =>
+                  group.role === 'user' ? (
+                    // 用户的话用气泡靠右，与聊天视图一致；否则与 agent 输出混成一团
+                    <div key={group.messageID} className={`${styles.turn} ${styles.turnUser}`}>
+                      {group.parts.map((part) =>
+                        part.type === 'text' ? (
+                          <div key={part.id} className={styles.bubble}>
+                            {(part as { text: string }).text}
+                          </div>
+                        ) : null,
+                      )}
+                    </div>
+                  ) : (
+                    <div key={group.messageID} className={`${styles.turn} ${styles.turnAssistant}`}>
+                      {group.parts.map((part) => renderPart(part))}
+                    </div>
+                  ),
+                )}
                 {questions.map((request) => (
                   <QuestionCard
                     key={request.id}
@@ -124,6 +229,8 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
                 ))}
               </>
             )}
+            </div>
+            </FileLinkContext.Provider>
           </div>
           <AgentComposer />
         </div>

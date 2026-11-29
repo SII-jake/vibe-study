@@ -435,3 +435,22 @@
   font-size: 13px;
   color: var(--dsw-alias-label-tertiary);
 }
+
+/* 相对文件链接：实验区里指向宿主工作区的真实文件，用按钮而非 <a>——
+   它不走浏览器导航，而是回头向 Synergy 取字节后下载。外观仍与正文链接一致。 */
+.ds-file-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-brand-primary);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.ds-file-link:hover {
+  opacity: 0.8;
+}
