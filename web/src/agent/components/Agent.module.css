@@ -1,0 +1,388 @@
+/* 实验区样式：与聊天视图并列，视觉沿用同一套主题变量。 */
+
+.view {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.topTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--ds-font-size-m);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.topSub {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- 侧栏 ---------- */
+
+.sider {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 261px;
+  height: 100%;
+  padding: 6px 12px 0;
+  flex-shrink: 0;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background-color: var(--dsw-specific-sidebar-fill);
+  overflow-y: auto;
+}
+
+.switchWrap {
+  flex-shrink: 0;
+  padding: 2px 0 8px;
+}
+
+.newButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--ds-control-height-l);
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--ds-font-size-m);
+  cursor: pointer;
+}
+
+.newButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.sectionLabel {
+  margin: 12px 0 4px;
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.rowActive {
+  background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover));
+}
+
+.rowTitle {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 消息区 ---------- */
+
+.main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--ds-font-size-m);
+  text-align: center;
+}
+
+.text {
+  margin: 0 0 10px;
+  font-size: var(--ds-font-size-m);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.reasoning {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--dsw-alias-border-l1);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+}
+
+/* ---------- 工具卡片 ---------- */
+
+.tool {
+  margin: 0 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.toolHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolName {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--ds-font-family-code);
+}
+
+.toolBrief {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolState {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 10px;
+}
+
+.toneOk {
+  color: var(--dsw-static-green-500, #1a7f37);
+  background: var(--dsw-alias-bg-layer-3, rgba(26, 127, 55, 0.1));
+}
+
+.toneError {
+  color: var(--dsw-alias-state-error-primary, #cf222e);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(207, 34, 46, 0.1));
+}
+
+.toneMuted {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toneActive {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toolBody {
+  padding: 0 10px 10px;
+}
+
+.toolPre {
+  margin: 0;
+  padding: 8px;
+  max-height: 240px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, 0.04));
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolLabel {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---------- 提问 / 权限卡片 ---------- */
+
+.card {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, 0.02));
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cardTitle {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cardTimer {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.question {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.optionSelected {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.optionLabel {
+  font-size: 13px;
+}
+
+.optionDesc {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cardInput {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---------- 输入框 ---------- */
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.composerInput {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: var(--ds-control-height-l);
+  max-height: 160px;
+  padding: 10px 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--ds-font-size-m);
+  font-family: inherit;
+  line-height: 1.5;
+  resize: none;
+}
+
+.errorBar {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-state-error-primary, #cf222e);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(207, 34, 46, 0.08));
+}
+
+.queued {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}

@@ -7,6 +7,7 @@ import { createHandler } from './handler.mjs'
 import { createAppVersionHandler } from './app-version.mjs'
 import { createStaticHandler } from './static.mjs'
 import { createAuthHandler } from './auth.mjs'
+import { createAgentProxyHandler } from './agent-proxy.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -23,7 +24,17 @@ if (!isConfigured(config)) {
 const apiHandler = createHandler(config, fetch, { distDir })
 const appVersionHandler = createAppVersionHandler(distDir)
 const staticHandler = createStaticHandler(distDir, { auth: config.auth })
-const authHandler = createAuthHandler(config.auth, apiHandler)
+/** Synergy 实验视图转发：白名单映射到本机回环 4091，未列出的路径 404。 */
+const agentHandler = createAgentProxyHandler({
+  baseUrl: config.synergyBaseUrl,
+  token: config.synergyToken,
+})
+/** /api/agent/* 与其它 /api 共用同一道登录门卫：先过门，再交给各自处理器。 */
+const apiOrAgent = async (request, response) => {
+  if ((await agentHandler(request, response)) === false) return apiHandler(request, response)
+  return true
+}
+const authHandler = createAuthHandler(config.auth, apiOrAgent)
 
 createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')
@@ -47,4 +58,5 @@ createServer((request, response) => {
   console.log(`[study-api] 上游 ${config.baseUrl || '(未配置)'}，模型 ${config.model || '(未配置)'}`)
   console.log(`[study-api] 静态产物 ${distDir}`)
   console.log(`[study-api] 登录门卫 ${config.auth.enabled ? `开启（口令来自 ACCESS_PASSWORD，会话 ${config.auth.ttlDays} 天）` : '关闭（内网自用）'}`)
+  console.log(`[study-api] Synergy 实验视图 ${config.synergyBaseUrl}${config.synergyToken ? '（带 token）' : ''}`)
 })

@@ -53,6 +53,10 @@ export function loadServerConfig(source = process.env) {
     deepseekBase,
     /** bash/python 工具执行开关：模型在服务器本机跑 shell 命令，仅在受控自用时置 true。 */
     shellTools: (source.SHELL_TOOLS ?? '').trim().toLowerCase() === 'true',
+    /** Synergy 实验视图：本机回环的 bridge server 地址，不对外暴露。 */
+    synergyBaseUrl: stripSlash(source.SYNERGY_BASE_URL ?? 'http://127.0.0.1:4091'),
+    /** Synergy 侧开启 token 时由服务端携带，绝不下发客户端。 */
+    synergyToken: (source.SYNERGY_SERVER_TOKEN ?? '').trim(),
     /** 单次上游请求的超时上限（ms）。模型冷启会慢，但挂起的请求不能无限等。 */
     llmTimeoutMs: parseTimeoutMs(source.LLM_TIMEOUT_MS),
     auth: {

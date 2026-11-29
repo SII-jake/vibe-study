@@ -10,6 +10,11 @@
   background-color: var(--dsw-specific-sidebar-fill);
 }
 
+.switchWrap {
+  flex-shrink: 0;
+  padding: 2px 0 8px;
+}
+
 .top {
   display: flex;
   align-items: center;
