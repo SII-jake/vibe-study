@@ -1,0 +1,36 @@
+.switcher {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.tab {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--ds-control-height-xs);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.tab:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.active {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-sidebar-fill, #fff);
+  font-weight: 600;
+}

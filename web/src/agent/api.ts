@@ -1,0 +1,237 @@
+/**
+ * 实验区的 HTTP 客户端：全部打本服务的 /api/agent/*。
+ *
+ * 手机不直连 Synergy：4091 只绑回环，公网唯一入口是 8787 的白名单转发。
+ * 这里因此只认相对路径，不引入第二套上游地址配置。
+ */
+import type {
+  AgentProject,
+  AgentSessionSummary,
+  PermissionRequest,
+  QuestionRequest,
+} from './types.js'
+
+/** 统一取错误正文：转发层与 Synergy 都回 { error }。 */
+async function readError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === 'string' && body.error !== '') return body.error
+  } catch {
+    /* 非 JSON 响应，落回状态码 */
+  }
+  return `请求失败（${response.status}）`
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init)
+  if (!response.ok) throw new Error(await readError(response))
+  return (await response.json()) as T
+}
+
+/** 项目列表（上游 /scope）。 */
+export const listProjects = (): Promise<AgentProject[]> =>
+  requestJson<AgentProject[]>('/api/agent/projects')
+
+/** 跨项目最近会话，条数由服务端夹取上限。 */
+export const listRecent = async (limit = 10): Promise<AgentSessionSummary[]> => {
+  const body = await requestJson<{ data?: AgentSessionSummary[] }>(
+    `/api/agent/recent?limit=${limit}`,
+  )
+  return body.data ?? []
+}
+
+/** 某项目下的会话列表。 */
+export const listSessions = async (scopeID: string): Promise<AgentSessionSummary[]> => {
+  const body = await requestJson<{ data?: AgentSessionSummary[] }>(
+    `/api/agent/sessions?scopeID=${encodeURIComponent(scopeID)}`,
+  )
+  return body.data ?? []
+}
+
+/**
+ * 单会话详情。
+ *
+ * 当前模型只能从这里拿：列表接口（/session、/global/session）要么字段不全，
+ * 要么干脆不返回 modelSelection，界面就会一直显示不出用的是哪个模型。
+ */
+export const getSession = (sessionID: string, scopeID: string): Promise<AgentSessionSummary> =>
+  requestJson<AgentSessionSummary>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}?scopeID=${encodeURIComponent(scopeID)}`,
+  )
+
+/** 新建会话：可带权限档位；不带时服务端按 full_access 处理。 */
+export const createSession = (
+  scopeID: string,
+  title?: string,
+  controlProfile?: string,
+): Promise<{ id: string }> =>
+  requestJson<{ id: string }>(`/api/agent/sessions?scopeID=${encodeURIComponent(scopeID)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(title ? { title } : {}),
+      ...(controlProfile ? { controlProfile } : {}),
+    }),
+  })
+
+/**
+ * 历史消息（含 parts）。
+ *
+ * 必须带 limit：单个会话动辄上百条消息、实测一次可达 2.4 MB，全量拉取会直接
+ * 卡住手机。上游按 limit 返回最近的若干条，首屏够看即可。
+ */
+export const MESSAGE_PAGE_SIZE = 30
+
+export const listMessages = (
+  sessionID: string,
+  scopeID: string,
+  limit = MESSAGE_PAGE_SIZE,
+): Promise<{ info?: { id?: string }; parts?: unknown[] }[]> =>
+  requestJson(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/messages?scopeID=${encodeURIComponent(scopeID)}&limit=${limit}`,
+  )
+
+/** 发消息：走 /input，立即返回 started 或 queued。 */
+export const sendMessage = (
+  sessionID: string,
+  scopeID: string,
+  text: string,
+  agent?: string,
+): Promise<{ status: string; messageID?: string }> =>
+  requestJson(`/api/agent/sessions/${encodeURIComponent(sessionID)}/messages?scopeID=${encodeURIComponent(scopeID)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    // agent 是每条消息级的（上游 /input 的 agent 字段），不是会话级：
+    // 同一个会话里换 agent 只影响下一条消息
+    body: JSON.stringify({ parts: [{ type: 'text', text }], ...(agent ? { agent } : {}) }),
+  })
+
+/** 停止生成。 */
+export const abortSession = (sessionID: string, scopeID: string): Promise<unknown> =>
+  requestJson(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/abort?scopeID=${encodeURIComponent(scopeID)}`,
+    { method: 'POST' },
+  )
+
+/** 可选模型：服务端只会返回已连接的 provider（全量目录有 1200 个，没法选）。 */
+export type AgentModelOption = {
+  providerID: string
+  modelID: string
+  name: string
+}
+
+export const listModels = async (scopeID: string, query = ''): Promise<AgentModelOption[]> => {
+  const params = new URLSearchParams({ scopeID })
+  if (query !== '') params.set('query', query)
+  const body = await requestJson<{
+    models?: { providerID?: string; model?: { id?: string; name?: string } }[]
+  }>(`/api/agent/models?${params.toString()}`)
+  return (body.models ?? [])
+    .map((item) => ({
+      providerID: item.providerID ?? '',
+      modelID: item.model?.id ?? '',
+      name: item.model?.name || item.model?.id || '',
+    }))
+    .filter((item) => item.providerID !== '' && item.modelID !== '')
+}
+
+/** 切换当前会话的模型。 */
+export const setSessionModel = (
+  sessionID: string,
+  scopeID: string,
+  model: { providerID: string; modelID: string },
+): Promise<unknown> =>
+  requestJson(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/model?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+    },
+  )
+
+/** 读工作区文件：正文里的相对链接靠它取内容。 */
+export const readWorkspaceFile = (
+  scopeID: string,
+  workspace: { id: string; generation: number },
+  path: string,
+): Promise<unknown> => {
+  const params = new URLSearchParams({
+    scopeID,
+    workspaceID: workspace.id,
+    workspaceGeneration: String(workspace.generation),
+    path,
+  })
+  return requestJson(`/api/agent/files?${params.toString()}`)
+}
+
+/** 可选的 agent（只有给人选的那些：上游 54 个里筛出 3 个）。 */
+export type AgentOption = { name: string; description: string }
+
+export const listAgents = (scopeID: string): Promise<AgentOption[]> =>
+  requestJson<AgentOption[]>(`/api/agent/agents?scopeID=${encodeURIComponent(scopeID)}`)
+
+/** 权限档位。label 与 description 由上游维护，客户端不写死文案。 */
+export type ControlProfileOption = { id: string; label: string; description: string }
+
+export const listProfiles = (): Promise<ControlProfileOption[]> =>
+  requestJson<ControlProfileOption[]>('/api/agent/profiles')
+
+/** 改会话的权限档位。 */
+export const setSessionProfile = (
+  sessionID: string,
+  scopeID: string,
+  controlProfile: string,
+): Promise<unknown> =>
+  requestJson(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ controlProfile }),
+    },
+  )
+
+/** 待处理提问清单：重连时的权威兜底，不依赖事件补发。 */
+export const listQuestions = (scopeID: string): Promise<QuestionRequest[]> =>
+  requestJson<QuestionRequest[]>(`/api/agent/questions?scopeID=${encodeURIComponent(scopeID)}`)
+
+/** 待处理权限清单。 */
+export const listPermissions = (
+  scopeID: string,
+  sessionID?: string,
+): Promise<PermissionRequest[]> => {
+  const query = new URLSearchParams({ scopeID })
+  if (sessionID) query.set('sessionID', sessionID)
+  return requestJson<PermissionRequest[]>(`/api/agent/permissions?${query.toString()}`)
+}
+
+/** 回答提问：answers 必须与题序逐题对齐。 */
+export const replyQuestion = (
+  requestID: string,
+  scopeID: string,
+  answers: string[][],
+): Promise<unknown> =>
+  requestJson(`/api/agent/questions/${encodeURIComponent(requestID)}/reply?scopeID=${encodeURIComponent(scopeID)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answers }),
+  })
+
+/** 忽略提问。 */
+export const rejectQuestion = (requestID: string, scopeID: string): Promise<unknown> =>
+  requestJson(`/api/agent/questions/${encodeURIComponent(requestID)}/reject?scopeID=${encodeURIComponent(scopeID)}`, {
+    method: 'POST',
+  })
+
+/** 权限答复：once / session / always / reject。 */
+export const replyPermission = (
+  requestID: string,
+  scopeID: string,
+  reply: 'once' | 'session' | 'always' | 'reject',
+): Promise<unknown> =>
+  requestJson(`/api/agent/permissions/${encodeURIComponent(requestID)}/reply?scopeID=${encodeURIComponent(scopeID)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reply }),
+  })

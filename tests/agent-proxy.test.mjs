@@ -1,0 +1,406 @@
+import { createServer } from 'node:http'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { createAgentProxyHandler } from '../server/agent-proxy.mjs'
+import { loadServerConfig } from '../server/config.mjs'
+
+/** 假上游：记录每次请求，由各用例决定怎么回。 */
+function startUpstream(reply) {
+  const calls = []
+  const server = createServer((request, response) => {
+    const chunks = []
+    request.on('data', (chunk) => chunks.push(chunk))
+    request.on('end', () => {
+      const call = {
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }
+      calls.push(call)
+      reply(request, response, call)
+    })
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const baseUrl = `http://127.0.0.1:${server.address().port}`
+      resolve({ server, calls, baseUrl })
+    })
+  })
+}
+
+/** 假手机端：把代理处理器挂到一个真实端口上，用 fetch 打。 */
+function startProxy(handler) {
+  const server = createServer((request, response) => {
+    void handler(request, response)
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })
+    })
+  })
+}
+
+const closers = []
+afterEach(async () => {
+  await Promise.all(
+    closers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))),
+  )
+})
+
+async function wire(reply, options = {}) {
+  const upstream = await startUpstream(reply)
+  const proxy = await startProxy(
+    createAgentProxyHandler(
+      { baseUrl: upstream.baseUrl, token: options.token ?? '' },
+      fetch,
+    ),
+  )
+  closers.push(upstream.server, proxy.server)
+  return { upstream, proxy }
+}
+
+const json = (response, status, payload) => {
+  const body = JSON.stringify(payload)
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+  })
+  response.end(body)
+}
+
+describe('Synergy 转发白名单', () => {
+  it('未列出的路径一律 404，不透传到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    // 这些都在 Synergy 真实存在，但绝不该从公网够到
+    const blocked = [
+      ['POST', '/api/agent/global/dispose'],
+      ['POST', '/api/agent/global/update/start'],
+      ['PATCH', '/api/agent/config'],
+      ['DELETE', '/api/agent/sessions/ses_abc'],
+      ['GET', '/api/agent/global/storage/snapshot'],
+      ['GET', '/api/agent/unknown'],
+    ]
+    for (const [method, path] of blocked) {
+      const response = await fetch(`${proxy.origin}${path}`, { method })
+      expect(response.status, `${method} ${path}`).toBe(404)
+    }
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('GET /api/agent/projects 转发到 /scope 并保留查询串', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [{ id: 'p1', name: 'synergy' }]),
+    )
+
+    const response = await fetch(`${proxy.origin}/api/agent/projects?scopeID=home`)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([{ id: 'p1', name: 'synergy' }])
+    expect(upstream.calls).toHaveLength(1)
+    expect(upstream.calls[0].method).toBe('GET')
+    expect(upstream.calls[0].url).toBe('/scope?scopeID=home')
+  })
+
+  it('GET /api/agent/recent 固定排序与条数上限', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, { data: [] }))
+
+    await fetch(`${proxy.origin}/api/agent/recent?limit=10`)
+    expect(upstream.calls[0].url).toBe(
+      '/global/session?sortBy=updated&sortDir=desc&archived=exclude&limit=10',
+    )
+  })
+
+  it('新建会话接受合法档位（输入框里有选择器），title 等其余字段照常透传', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'ses_new' }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions?scopeID=proj1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '实验一', controlProfile: 'guarded' }),
+    })
+    const call = upstream.calls[0]
+    expect(call.method).toBe('POST')
+    expect(call.url).toBe('/session?scopeID=proj1')
+    const sent = JSON.parse(call.body)
+    expect(sent.controlProfile).toBe('guarded')
+    expect(sent.title).toBe('实验一')
+  })
+
+  it('新建会话不带档位或档位非法时回落 full_access：无人值守卡在 guarded 会僵住', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'ses_new' }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions?scopeID=proj1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '不带档位' }),
+    })
+    await fetch(`${proxy.origin}/api/agent/sessions?scopeID=proj1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '乱传', controlProfile: 'god_mode' }),
+    })
+    expect(JSON.parse(upstream.calls[0].body).controlProfile).toBe('full_access')
+    expect(JSON.parse(upstream.calls[1].body).controlProfile).toBe('full_access')
+  })
+
+  it('发消息走异步 /input，不走阻塞的 /message', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { status: 'started', messageID: 'msg_1' }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parts: [{ type: 'text', text: '你好' }] }),
+    })
+    expect(upstream.calls[0].url).toBe('/session/ses_abc/input')
+  })
+
+  it('历史消息透传 limit：会话动辄上百条、单次可达数 MB，不限条数手机会卡死', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, []))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc/messages?scopeID=proj1&limit=30`)
+    expect(upstream.calls[0].url).toBe('/session/ses_abc/message?scopeID=proj1&limit=30')
+  })
+
+  it('提问与权限有独立的清单端点，不依赖事件流补发', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, []))
+
+    await fetch(`${proxy.origin}/api/agent/questions?scopeID=proj1`)
+    await fetch(`${proxy.origin}/api/agent/permissions?scopeID=proj1&sessionID=ses_abc`)
+    expect(upstream.calls.map((call) => call.url)).toEqual([
+      '/question?scopeID=proj1',
+      '/permission?scopeID=proj1&sessionID=ses_abc',
+    ])
+  })
+
+  it('agent 清单要裁：上游 54 个 / 524KB，含完整 prompt，原样给手机会卡', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [
+        {
+          name: 'pico',
+          description: '轻量通用 agent',
+          mode: 'primary',
+          prompt: 'x'.repeat(5000),
+          hidden: false,
+        },
+        { name: 'compaction', mode: 'primary', hidden: true, prompt: 'y'.repeat(5000) },
+        { name: 'explore', mode: 'subagent', hidden: false, prompt: 'z'.repeat(5000) },
+      ]),
+    )
+
+    const response = await fetch(`${proxy.origin}/api/agent/agents?scopeID=proj1`)
+    const body = await response.json()
+    expect(upstream.calls[0].url).toBe('/agent?scopeID=proj1')
+    // 只留给人选的：hidden 的不给、subagent 不给（那是被委派的，不是主对话）
+    expect(body.map((item) => item.name)).toEqual(['pico'])
+    // prompt 必须剥掉，它是 5KB 级的整段系统提示词
+    expect(body[0].prompt).toBeUndefined()
+    expect(body[0].description).toBe('轻量通用 agent')
+  })
+
+  it('权限档位清单原样转发（只有三条，带 label 与说明）', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [{ id: 'guarded', label: 'Guarded', description: '…' }]),
+    )
+
+    const body = await (await fetch(`${proxy.origin}/api/agent/profiles`)).json()
+    expect(upstream.calls[0].url).toBe('/control-profiles')
+    expect(body[0].id).toBe('guarded')
+  })
+
+  it('改会话档位走 PATCH，只放 controlProfile 一个字段', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ controlProfile: 'guarded', title: '别改我', tags: ['x'] }),
+    })
+    const call = upstream.calls[0]
+    expect(call.method).toBe('PATCH')
+    expect(call.url).toBe('/session/ses_abc?scopeID=proj1')
+    expect(JSON.parse(call.body)).toEqual({ controlProfile: 'guarded' })
+  })
+
+  it('档位只认三个合法值，乱传直接 400 不落到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    const response = await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ controlProfile: 'god_mode' }),
+    })
+    expect(response.status).toBe(400)
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('工作区文件读取：三个必填参数缺一不可，query 不带无关字段', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { kind: 'text', content: '# hi' }),
+    )
+
+    await fetch(
+      `${proxy.origin}/api/agent/files?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=redesign-draft.md`,
+    )
+    expect(upstream.calls[0].url).toBe(
+      '/workspace/files/read?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=redesign-draft.md',
+    )
+  })
+
+  it('文件读取缺参数时 400，不把半截请求打到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    const response = await fetch(`${proxy.origin}/api/agent/files?scopeID=proj1&path=a.md`)
+    expect(response.status).toBe(400)
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('单会话详情单独转发：/global/session 不返回 modelSelection，只有它带当前模型', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'ses_abc', modelSelection: { selected: {} } }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`)
+    expect(upstream.calls[0].url).toBe('/session/ses_abc?scopeID=proj1')
+  })
+
+  it('模型目录只放已连接的：全量 1200 个跨 37 个 provider，手机上无从选起', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, { models: [] }))
+
+    await fetch(`${proxy.origin}/api/agent/models?scopeID=proj1&query=kimi`)
+    expect(upstream.calls[0].url).toBe(
+      '/provider/catalog-page?connectedOnly=true&scopeID=proj1&query=kimi',
+    )
+  })
+
+  it('切换会话模型走 model-selection，只透传模型身份', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc/model?scopeID=proj1`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: { providerID: 'sii', modelID: 'Kimi-K3' },
+        controlProfile: 'guarded',
+      }),
+    })
+    const call = upstream.calls[0]
+    expect(call.method).toBe('PUT')
+    expect(call.url).toBe('/session/ses_abc/model-selection?scopeID=proj1')
+    const sent = JSON.parse(call.body)
+    expect(sent.model).toEqual({ providerID: 'sii', modelID: 'Kimi-K3' })
+    // 白名单之外的字段一律不带上去
+    expect(sent.controlProfile).toBeUndefined()
+  })
+
+  it('会话 id 只接受安全字符，斜杠与点段直接拒绝', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    for (const id of ['..', 'a%2Fb', 'ses_1/abort']) {
+      const response = await fetch(`${proxy.origin}/api/agent/sessions/${id}/messages`)
+      expect(response.status, id).toBe(404)
+    }
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('上游 502 隧道离线原样透传，状态码与文案都不改写', async () => {
+    const { proxy } = await wire((request, response) =>
+      json(response, 502, { error: 'tunnel not connected' }),
+    )
+
+    const response = await fetch(`${proxy.origin}/api/agent/projects`)
+    expect(response.status).toBe(502)
+    expect(await response.json()).toEqual({ error: 'tunnel not connected' })
+  })
+
+  it('服务端 token 注入上游，客户端自带的 authorization 不采用', async () => {
+    const { upstream, proxy } = await wire(
+      (request, response) => json(response, 200, {}),
+      { token: 'server-side-token' },
+    )
+
+    await fetch(`${proxy.origin}/api/agent/projects`, {
+      headers: { authorization: 'Bearer forged-by-client' },
+    })
+    expect(upstream.calls[0].headers.authorization).toBe('Bearer server-side-token')
+  })
+
+  it('上游请求固定用 identity 编码：桥的压缩字节与其声明不一致，协商 gzip 会解压失败', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    // 客户端声称能收 gzip，也不能被转发上游——否则上游按 gzip 回，解压即炸
+    await fetch(`${proxy.origin}/api/agent/projects`, {
+      headers: { 'accept-encoding': 'gzip, deflate, br' },
+    })
+    expect(upstream.calls[0].headers['accept-encoding']).toBe('identity')
+  })
+
+  it('未配置 token 时不带 authorization 头', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/projects`)
+    expect(upstream.calls[0].headers.authorization).toBeUndefined()
+  })
+})
+
+describe('事件流透传', () => {
+  it('SSE 逐块转发，并声明不缓冲', async () => {
+    const { proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+      response.write('data: {"type":"server.connected"}\n\n')
+      setTimeout(() => {
+        response.write('data: {"type":"session.status"}\n\n')
+        response.end()
+      }, 10)
+    })
+
+    const response = await fetch(`${proxy.origin}/api/agent/events`)
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    expect(response.headers.get('x-accel-buffering')).toBe('no')
+    const text = await response.text()
+    expect(text).toContain('server.connected')
+    expect(text).toContain('session.status')
+  })
+
+  it('客户端断开时中止上游请求，不留悬挂连接', async () => {
+    let aborted = false
+    const { proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+      response.write('data: {"type":"server.connected"}\n\n')
+      request.on('close', () => {
+        aborted = true
+      })
+    })
+
+    const controller = new AbortController()
+    const response = await fetch(`${proxy.origin}/api/agent/events`, { signal: controller.signal })
+    const reader = response.body.getReader()
+    await reader.read()
+    controller.abort()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    expect(aborted).toBe(true)
+  })
+})
+
+describe('Synergy 转发配置', () => {
+  it('缺省指向本机回环 4091，token 缺省为空', () => {
+    const config = loadServerConfig({})
+    expect(config.synergyBaseUrl).toBe('http://127.0.0.1:4091')
+    expect(config.synergyToken).toBe('')
+  })
+
+  it('可用环境变量覆盖，并去掉尾斜杠', () => {
+    const config = loadServerConfig({
+      SYNERGY_BASE_URL: 'http://127.0.0.1:4091/',
+      SYNERGY_SERVER_TOKEN: 'abc',
+    })
+    expect(config.synergyBaseUrl).toBe('http://127.0.0.1:4091')
+    expect(config.synergyToken).toBe('abc')
+  })
+})

@@ -13,6 +13,7 @@ import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
+import { ViewSwitcher } from '../../app/ViewSwitcher.js'
 import styles from './Sider.module.css'
 
 /** 展开的侧边栏：名称与收起按钮、开启新对话、按时间分组的会话列表、底部设置；移动端放在抽屉里，收起按钮关闭抽屉 */
@@ -51,6 +52,10 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
 
   return (
     <div className={clsx(styles.sider, mobile && styles.mobile)}>
+      {/* 视图切换放在侧栏最顶：聊天与实验是两个引擎，入口必须在看到列表之前 */}
+      <div className={styles.switchWrap}>
+        <ViewSwitcher />
+      </div>
       <div className={styles.top}>
         <div className={styles.appName}>{t('appName')}</div>
         <IconButton

@@ -24,11 +24,15 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
+import { AgentView } from '../agent/components/AgentView.js'
+import { setAppView, useAppView } from './viewState.js'
 import styles from './App.module.css'
 
 export const App = () => {
   const t = useTranslate()
   const isMobile = useIsMobile()
+  /** 视图：聊天（现有）与实验（Synergy）是两个独立引擎，互不共享状态。 */
+  const view = useAppView((state) => state.view)
   const locale = useSettings((state) => state.locale)
   // 移动端侧边栏以独立抽屉管理开合状态
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
@@ -75,8 +79,15 @@ export const App = () => {
   return (
     <>
       <div ref={frameRef} className={styles.frame}>
-        {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
+        {/* 实验视图自带侧栏（项目/会话树），不复用聊天侧栏 */}
+        {view === 'chat' ? (
+          isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />
+        ) : null}
         <main className={styles.main}>
+          {view === 'agent' ? (
+            <AgentView onLeave={() => setAppView('chat')} />
+          ) : (
+            <>
           {saveError ? (
             <div className={styles.saveError} role="alert">
               <span>{t('sessionSaveFailed')}</span>
@@ -131,8 +142,10 @@ export const App = () => {
               <Welcome />
             )}
           </div>
+            </>
+          )}
         </main>
-        <SearchPanel />
+        {view === 'chat' ? <SearchPanel /> : null}
       </div>
       <SettingsDialog />
       <Toast />

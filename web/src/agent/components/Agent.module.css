@@ -1,0 +1,809 @@
+/* 实验区样式：与聊天视图并列，视觉沿用同一套主题变量。 */
+
+.view {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.topBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  height: 48px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.menuButton {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.menuButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.topTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--ds-font-size-m);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.topSub {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- 侧栏 ---------- */
+
+.sider {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 261px;
+  height: 100%;
+  padding: 6px 12px 0;
+  flex-shrink: 0;
+  border-right: 1px solid var(--dsw-alias-border-l1);
+  background-color: var(--dsw-specific-sidebar-fill);
+  overflow-y: auto;
+}
+
+.switchWrap {
+  flex-shrink: 0;
+  padding: 2px 0 8px;
+}
+
+.newButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--ds-control-height-l);
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: var(--ds-font-size-m);
+  cursor: pointer;
+}
+
+.newButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 项目：分组标题式的一行，不带缩进，和下面的会话明显分层 */
+.projectRow {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.projectRow:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.projectRowActive .projectName {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.projectName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 会话：左侧竖线 + 缩进，读起来是"属于上面那个项目" */
+.sessionRow {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(100% - 12px);
+  margin-left: 12px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-left: 1px solid var(--dsw-alias-border-l1);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sessionRow:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.sessionRow .rowTitle {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.sectionLabel {
+  margin: 12px 0 4px;
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.rowActive {
+  background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover));
+}
+
+.rowTitle {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 模型选择器 ---------- */
+
+.modelTrigger {
+  flex-shrink: 0;
+  max-width: 180px;
+  height: var(--ds-control-height-xs);
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.modelTrigger:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.modelTrigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.modelTriggerText {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.modelMenu {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 280px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+}
+
+.modelSearch {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-base);
+  color: inherit;
+  font-size: 12px;
+  font-family: inherit;
+}
+
+.modelHint {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.modelItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.modelItem:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.modelItemActive .modelItemName {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.modelItemName {
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.modelItemMeta {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ---------- 消息区 ---------- */
+
+.main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: var(--scroll-color) transparent;
+}
+
+/* 与聊天视图同一条宽度约束：全宽铺开会让长段落难以阅读 */
+.column {
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
+  margin: 0 auto;
+  padding: 24px 0;
+}
+
+/* ---------- 消息分组（对齐聊天视图：用户气泡靠右，助手正文靠左） ---------- */
+
+.turn {
+  display: flex;
+  flex-direction: column;
+}
+
+.turnUser {
+  align-items: flex-end;
+  padding-bottom: 16px;
+}
+
+.turnAssistant {
+  padding-bottom: 24px;
+}
+
+/* 用户气泡与 UserMessage.module.css 的 .bubble 同一套外观 */
+.bubble {
+  max-width: calc(100% - 88px);
+  box-sizing: border-box;
+  padding: 10px 16px;
+  border-radius: 22px;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary);
+  background-color: var(--dsw-specific-bubble);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--ds-font-size-m);
+  text-align: center;
+}
+
+.text {
+  margin: 0 0 10px;
+  font-size: var(--ds-font-size-m);
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.reasoningBlock {
+  padding-bottom: 8px;
+}
+
+.reasoningTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.reasoningTrigger:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.reasoningDot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-dimmed);
+}
+
+.reasoningBody {
+  margin-top: 6px;
+  padding-left: 13px;
+  border-left: 2px solid var(--dsw-alias-border-l1);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--dsw-alias-label-secondary);
+  white-space: pre-wrap;
+}
+
+/* ---------- 工具卡片 ---------- */
+
+.tool {
+  margin: 0 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.toolHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toolHead:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toolName {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.toolBrief {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolState {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.toneOk {
+  color: var(--dsw-static-green-500, #1a7f37);
+  background: var(--dsw-alias-bg-layer-3, rgba(26, 127, 55, 0.1));
+}
+
+.toneError {
+  color: var(--dsw-alias-state-error-primary, #cf222e);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(207, 34, 46, 0.1));
+}
+
+.toneMuted {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toneActive {
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.toolBody {
+  padding: 0 10px 10px;
+}
+
+.toolPre {
+  margin: 0;
+  padding: 8px;
+  max-height: 240px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, 0.04));
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolLabel {
+  margin: 8px 0 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* ---------- 提问 / 权限卡片 ---------- */
+
+.card {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2, rgba(0, 0, 0, 0.02));
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cardTitle {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cardTimer {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.question {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.optionSelected {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.optionLabel {
+  font-size: 13px;
+}
+
+.optionDesc {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.cardInput {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---------- 输入框 ---------- */
+
+.composerBarSpacer {
+  flex: 1;
+}
+
+.pickerTrigger {
+  flex-shrink: 0;
+  max-width: 160px;
+  height: var(--ds-control-height-xs);
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.pickerTrigger:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.pickerTrigger:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pickerTriggerText {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pickerMenu {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+}
+
+.pickerHint {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pickerItem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pickerItem:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.pickerItemActive .pickerItemLabel {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.pickerItemLabel {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pickerItemHint {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1.4;
+}
+
+/* 输入区对齐聊天视图：同一个胶囊容器 + 下缘渐隐，不再是一条通栏边框 */
+.composerWrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 0 16px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    transparent 30%,
+    var(--dsw-alias-bg-base) 30%,
+    var(--dsw-alias-bg-base) 100%
+  );
+}
+
+/* 与 Synergy 同构：胶囊分两行——上面是输入区，下面是选择器与发送按钮那一行 */
+.composer {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
+  padding: 8px 8px 6px 16px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 24px;
+  background: var(--dsw-specific-input-major);
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.02),
+    0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+.composerMain {
+  display: flex;
+  align-items: flex-end;
+}
+
+/* 下沿一行：选择器靠左，发送按钮靠右 */
+.composerFoot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.composerInput {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 24px;
+  max-height: 140px;
+  padding: 6px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  font-family: inherit;
+  line-height: 24px;
+  resize: none;
+}
+
+/* 移动端：侧栏不再常驻挤占正文，改为隐藏 + 顶部按钮唤出（与聊天视图的抽屉同构） */
+@media not all and (min-width: 768px) {
+  .sider {
+    display: none;
+  }
+
+  .siderOpen {
+    display: flex;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 800;
+    width: 300px;
+    max-width: calc(100vw - 48px);
+    background-color: var(--dsw-specific-sidebar-fill);
+    box-shadow: 0 0 24px rgba(0, 0, 0, 0.16);
+  }
+
+  .siderMask {
+    position: absolute;
+    inset: 0;
+    z-index: 799;
+  }
+
+  .column {
+    max-width: calc(100% - 24px);
+    padding: 12px 0;
+  }
+
+  .bubble {
+    max-width: calc(100% - 68px);
+  }
+
+  .composer {
+    max-width: calc(100% - 24px);
+  }
+}
+
+.errorBar {
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--dsw-alias-state-error-primary, #cf222e);
+  background: var(--dsw-alias-interactive-bg-hover-danger, rgba(207, 34, 46, 0.08));
+}
+
+.queued {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
