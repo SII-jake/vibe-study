@@ -111,7 +111,7 @@ describe('Synergy 转发白名单', () => {
     )
   })
 
-  it('新建会话由服务端强制 full_access，客户端的档位被覆盖', async () => {
+  it('新建会话接受合法档位（输入框里有选择器），title 等其余字段照常透传', async () => {
     const { upstream, proxy } = await wire((request, response) =>
       json(response, 200, { id: 'ses_new' }),
     )
@@ -125,8 +125,27 @@ describe('Synergy 转发白名单', () => {
     expect(call.method).toBe('POST')
     expect(call.url).toBe('/session?scopeID=proj1')
     const sent = JSON.parse(call.body)
-    expect(sent.controlProfile).toBe('full_access')
+    expect(sent.controlProfile).toBe('guarded')
     expect(sent.title).toBe('实验一')
+  })
+
+  it('新建会话不带档位或档位非法时回落 full_access：无人值守卡在 guarded 会僵住', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'ses_new' }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions?scopeID=proj1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '不带档位' }),
+    })
+    await fetch(`${proxy.origin}/api/agent/sessions?scopeID=proj1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: '乱传', controlProfile: 'god_mode' }),
+    })
+    expect(JSON.parse(upstream.calls[0].body).controlProfile).toBe('full_access')
+    expect(JSON.parse(upstream.calls[1].body).controlProfile).toBe('full_access')
   })
 
   it('发消息走异步 /input，不走阻塞的 /message', async () => {
@@ -158,6 +177,126 @@ describe('Synergy 转发白名单', () => {
       '/question?scopeID=proj1',
       '/permission?scopeID=proj1&sessionID=ses_abc',
     ])
+  })
+
+  it('agent 清单要裁：上游 54 个 / 524KB，含完整 prompt，原样给手机会卡', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [
+        {
+          name: 'pico',
+          description: '轻量通用 agent',
+          mode: 'primary',
+          prompt: 'x'.repeat(5000),
+          hidden: false,
+        },
+        { name: 'compaction', mode: 'primary', hidden: true, prompt: 'y'.repeat(5000) },
+        { name: 'explore', mode: 'subagent', hidden: false, prompt: 'z'.repeat(5000) },
+      ]),
+    )
+
+    const response = await fetch(`${proxy.origin}/api/agent/agents?scopeID=proj1`)
+    const body = await response.json()
+    expect(upstream.calls[0].url).toBe('/agent?scopeID=proj1')
+    // 只留给人选的：hidden 的不给、subagent 不给（那是被委派的，不是主对话）
+    expect(body.map((item) => item.name)).toEqual(['pico'])
+    // prompt 必须剥掉，它是 5KB 级的整段系统提示词
+    expect(body[0].prompt).toBeUndefined()
+    expect(body[0].description).toBe('轻量通用 agent')
+  })
+
+  it('权限档位清单原样转发（只有三条，带 label 与说明）', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [{ id: 'guarded', label: 'Guarded', description: '…' }]),
+    )
+
+    const body = await (await fetch(`${proxy.origin}/api/agent/profiles`)).json()
+    expect(upstream.calls[0].url).toBe('/control-profiles')
+    expect(body[0].id).toBe('guarded')
+  })
+
+  it('改会话档位走 PATCH，只放 controlProfile 一个字段', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ controlProfile: 'guarded', title: '别改我', tags: ['x'] }),
+    })
+    const call = upstream.calls[0]
+    expect(call.method).toBe('PATCH')
+    expect(call.url).toBe('/session/ses_abc?scopeID=proj1')
+    expect(JSON.parse(call.body)).toEqual({ controlProfile: 'guarded' })
+  })
+
+  it('档位只认三个合法值，乱传直接 400 不落到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    const response = await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ controlProfile: 'god_mode' }),
+    })
+    expect(response.status).toBe(400)
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('工作区文件读取：三个必填参数缺一不可，query 不带无关字段', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { kind: 'text', content: '# hi' }),
+    )
+
+    await fetch(
+      `${proxy.origin}/api/agent/files?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=redesign-draft.md`,
+    )
+    expect(upstream.calls[0].url).toBe(
+      '/workspace/files/read?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=redesign-draft.md',
+    )
+  })
+
+  it('文件读取缺参数时 400，不把半截请求打到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    const response = await fetch(`${proxy.origin}/api/agent/files?scopeID=proj1&path=a.md`)
+    expect(response.status).toBe(400)
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('单会话详情单独转发：/global/session 不返回 modelSelection，只有它带当前模型', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'ses_abc', modelSelection: { selected: {} } }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`)
+    expect(upstream.calls[0].url).toBe('/session/ses_abc?scopeID=proj1')
+  })
+
+  it('模型目录只放已连接的：全量 1200 个跨 37 个 provider，手机上无从选起', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, { models: [] }))
+
+    await fetch(`${proxy.origin}/api/agent/models?scopeID=proj1&query=kimi`)
+    expect(upstream.calls[0].url).toBe(
+      '/provider/catalog-page?connectedOnly=true&scopeID=proj1&query=kimi',
+    )
+  })
+
+  it('切换会话模型走 model-selection，只透传模型身份', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc/model?scopeID=proj1`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: { providerID: 'sii', modelID: 'Kimi-K3' },
+        controlProfile: 'guarded',
+      }),
+    })
+    const call = upstream.calls[0]
+    expect(call.method).toBe('PUT')
+    expect(call.url).toBe('/session/ses_abc/model-selection?scopeID=proj1')
+    const sent = JSON.parse(call.body)
+    expect(sent.model).toEqual({ providerID: 'sii', modelID: 'Kimi-K3' })
+    // 白名单之外的字段一律不带上去
+    expect(sent.controlProfile).toBeUndefined()
   })
 
   it('会话 id 只接受安全字符，斜杠与点段直接拒绝', async () => {

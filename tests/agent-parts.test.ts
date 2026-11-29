@@ -5,6 +5,9 @@ import {
   createAgentSessionState,
   describeToolState,
   buildQuestionAnswers,
+  groupPartsByMessage,
+  describeReasoningView,
+  resolveAgentChoice,
 } from '../web/src/agent/parts'
 import type { AgentEvent } from '../web/src/agent/types'
 
@@ -188,5 +191,118 @@ describe('提问的答案组装', () => {
   it('自由输入作为该题的一个标签回传', () => {
     const answers = buildQuestionAnswers(questions, [[], ['自定义答案']])
     expect(answers[1]).toEqual(['自定义答案'])
+  })
+})
+
+describe('消息角色与分组', () => {
+  const part = (id: string, messageID: string, text: string) => ({
+    id,
+    sessionID: SESSION,
+    messageID,
+    type: 'text' as const,
+    text,
+  })
+
+  it('message.updated 记下每条消息的角色', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(
+      state,
+      event('message.updated', { info: { id: 'm1', sessionID: SESSION, role: 'user' } }),
+    )
+    state = applyAgentEvent(
+      state,
+      event('message.updated', { info: { id: 'm2', sessionID: SESSION, role: 'assistant' } }),
+    )
+    expect(state.roles).toEqual({ m1: 'user', m2: 'assistant' })
+  })
+
+  it('记下实际跑这条消息的 agent，供选择器如实显示（而不是显示清单首项）', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(
+      state,
+      event('message.updated', {
+        info: { id: 'm1', sessionID: SESSION, role: 'assistant', agent: 'atlas' },
+      }),
+    )
+    expect(state.lastAgent).toBe('atlas')
+  })
+
+  it('没有 agent 字段的消息不清空已知值：用户消息通常不带', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(
+      state,
+      event('message.updated', {
+        info: { id: 'm1', sessionID: SESSION, role: 'assistant', agent: 'atlas' },
+      }),
+    )
+    state = applyAgentEvent(
+      state,
+      event('message.updated', { info: { id: 'm2', sessionID: SESSION, role: 'user' } }),
+    )
+    expect(state.lastAgent).toBe('atlas')
+  })
+
+  it('其它会话的 message.updated 不记角色', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(
+      state,
+      event('message.updated', { info: { id: 'mx', sessionID: 'ses_other', role: 'user' } }),
+    )
+    expect(state.roles).toEqual({})
+  })
+
+  it('按 messageID 分组，保持出现顺序，同一消息的多个 part 聚在一起', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(state, event('message.updated', { info: { id: 'm1', sessionID: SESSION, role: 'user' } }))
+    state = applyAgentEvent(state, event('message.updated', { info: { id: 'm2', sessionID: SESSION, role: 'assistant' } }))
+    state = applyAgentEvent(state, event('message.part.updated', { part: part('p1', 'm1', '问题') }))
+    state = applyAgentEvent(state, event('message.part.updated', { part: part('p2', 'm2', '先思考') }))
+    state = applyAgentEvent(state, event('message.part.updated', { part: part('p3', 'm2', '再回答') }))
+
+    const groups = groupPartsByMessage(state)
+    expect(groups.map((g) => g.messageID)).toEqual(['m1', 'm2'])
+    expect(groups.map((g) => g.role)).toEqual(['user', 'assistant'])
+    expect(groups[1].parts.map((p) => p.id)).toEqual(['p2', 'p3'])
+  })
+
+  it('角色未知时归为 unknown，不猜成 assistant', () => {
+    let state = createAgentSessionState(SESSION)
+    state = applyAgentEvent(state, event('message.part.updated', { part: part('p1', 'm9', '来历不明') }))
+    const [group] = groupPartsByMessage(state)
+    expect(group.role).toBe('unknown')
+  })
+})
+
+describe('思考块的进行中/已结束', () => {
+  it('带 time.end 视为已结束，不再显示为进行中', () => {
+    const view = describeReasoningView({ text: '先看文档', time: { start: 1, end: 2 } })
+    expect(view.settled).toBe(true)
+  })
+
+  it('只有 time.start 仍算进行中', () => {
+    const view = describeReasoningView({ text: '正在想', time: { start: 1 } })
+    expect(view.settled).toBe(false)
+  })
+
+  it('没有 time 字段时按进行中处理（流式首帧可能还没带）', () => {
+    expect(describeReasoningView({ text: '正在想' }).settled).toBe(false)
+  })
+
+  it('空白思考不渲染', () => {
+    expect(describeReasoningView({ text: '   ' }).empty).toBe(true)
+  })
+})
+
+describe('选择器显示哪个 agent', () => {
+  it('用户已经选过就用它，不被历史覆盖', () => {
+    expect(resolveAgentChoice('atlas', 'pico')).toBe('atlas')
+  })
+
+  it('还没选过就跟历史的实际 agent：显示 pico 会让下一条消息悄悄换人', () => {
+    expect(resolveAgentChoice('', 'atlas')).toBe('atlas')
+  })
+
+  it('两边都没有就留空，让上游用它自己的默认，不替他做主', () => {
+    expect(resolveAgentChoice('', '')).toBe('')
   })
 })
