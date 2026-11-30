@@ -594,11 +594,20 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (parts.length === 0) return false
     try {
       const result = await api.sendMessage(sessionID, after.scopeID, parts, agent || undefined)
-      // 忙的时候这条消息不会立刻变成消息，而是进队列排队（status: 'queued'）。
-      // 立刻把它塞进本地队列，用户不用等下一帧事件就能看到"我刚发的排在这了"。
+      /**
+       * 忙的时候这条消息进队列排队，本地先垫一条，用户不用等下一帧事件。
+       *
+       * 两个坑（真机 2026-11-30）：
+       * 1. 上游对**空闲**会话也回 `status:'queued'`，队列项随即被物化成正式消息。
+       *    空闲时垫这一行只会闪一下再消失，看起来像"发重了"，所以只在真忙时垫。
+       * 2. 本地追加和 SSE 的 `session.inbox.updated` 谁先到不确定，两边都写就会
+       *    出现同一个 id 两行。按 id 去重，已存在就不再加。
+       */
       if (result?.status === 'queued' && result.item) {
         const current = get().session
-        if (current?.sessionID === sessionID) {
+        const busy = current?.status === 'busy' || current?.status === 'retry'
+        const known = current?.inbox.some((entry) => entry.id === result.item!.id) ?? false
+        if (current?.sessionID === sessionID && busy && !known) {
           set({ session: { ...current, inbox: [...current.inbox, result.item] } })
         }
       }

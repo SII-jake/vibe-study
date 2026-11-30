@@ -1178,3 +1178,76 @@
   color: var(--dsw-alias-label-secondary);
   font-size: var(--ds-font-size-m);
 }
+
+/* ---------- 图片全屏预览 ---------- */
+
+.previewOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background-color: rgba(0, 0, 0, 0.82);
+}
+
+/* 图片最多占满可视区，点它自身不关闭（见组件里的 target 判断） */
+.previewImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.previewClose {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  color: #fff;
+}
+
+/* 缩略图可点：光标与一点按压反馈，暗示"能点开" */
+.partAttachmentButton,
+.draftThumbButton {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.partAttachmentButton {
+  max-width: 100%;
+}
+
+.draftThumbButton {
+  width: 100%;
+  height: 100%;
+}
+
+.partAttachmentButton:focus-visible,
+.draftThumbButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+
+/* 原尺寸查看：遮罩内可双向滚动，图片不给 max-width/max-height 收窄 */
+.previewOverlayActual {
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.previewImageActual {
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  cursor: zoom-out;
+}
+
+/* 适应屏幕态：提示这里可以点开看原尺寸 */
+.previewImage {
+  cursor: zoom-in;
+}

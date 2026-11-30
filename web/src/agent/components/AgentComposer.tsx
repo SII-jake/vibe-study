@@ -16,6 +16,7 @@ import {
 } from '../../components/base/icons.js'
 import { draftKeyOf, useAgentStore } from '../store.js'
 import { Picker } from './Picker.js'
+import { ImagePreview } from './ImagePreview.js'
 import { resolveAgentChoice } from '../parts.js'
 import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
@@ -44,6 +45,8 @@ export const AgentComposer = () => {
   const uploadFiles = useAgentStore((state) => state.uploadFiles)
   const removeAttachment = useAgentStore((state) => state.removeAttachment)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  /** 正在放大的那张草稿图；null 表示没有预览 */
+  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null)
 
   // 草稿按会话取：切到别的会话时这里自然换成那一份，不会把文字带过去
   const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
@@ -71,11 +74,18 @@ export const AgentComposer = () => {
             {attachments.map((item, index) => (
               <div className={styles.draftAttachment} key={`${item.asset.id}-${index}`}>
                 {item.asset.mime.startsWith('image/') ? (
-                  <img
-                    className={styles.draftThumb}
-                    src={assetUrlToSrc(item.asset.url)}
-                    alt={item.filename}
-                  />
+                  // 缩略图只有 56×56，截屏内容根本看不清；点开看大图（用户 2026-11-30）
+                  <button
+                    type="button"
+                    className={styles.draftThumbButton}
+                    onClick={() => setPreview({ src: assetUrlToSrc(item.asset.url), alt: item.filename })}
+                  >
+                    <img
+                      className={styles.draftThumb}
+                      src={assetUrlToSrc(item.asset.url)}
+                      alt={item.filename}
+                    />
+                  </button>
                 ) : (
                   <span className={styles.draftFileIcon}>{item.filename.split('.').pop() ?? ''}</span>
                 )}
@@ -178,6 +188,9 @@ export const AgentComposer = () => {
         </Button>
         </div>
       </div>
+      {preview ? (
+        <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} />
+      ) : null}
     </div>
   )
 }
