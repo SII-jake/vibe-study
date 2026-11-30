@@ -429,6 +429,16 @@
   padding: 24px 0;
 }
 
+/* 空态（选项目 / 空提示）时让正文列撑满滚动区，空态才能在屏幕中部居中。
+   不加这个修饰类时 .column 高度由内容撑，min-height 只能把人托到 60vh 处，
+   剩下的空间全留在下方，看起来就是"贴在顶上"。 */
+.columnFill {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+}
+
 /* ---------- 消息分组（对齐聊天视图：用户气泡靠右，助手正文靠左） ---------- */
 
 .turn {
@@ -465,7 +475,15 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  /* 在 .columnFill 里撑满父列，justify-content: center 才有意义；
+     不撑满时它只有 min-height 那么高，内容就贴在父列的顶端 */
+  flex: 1;
   height: 100%;
+  /* .column 高度是内容撑的，height:100% 解析不出可用高度，空态就一直贴顶。
+     给一个视口级下限，让"选项目"和空提示都落在屏幕中部。 */
+  min-height: 60vh;
+  box-sizing: border-box;
+  padding: 0 4px;
   color: var(--dsw-alias-label-secondary);
   font-size: var(--ds-font-size-m);
   text-align: center;
@@ -1108,4 +1126,55 @@
 
 .inboxDismiss:hover {
   color: var(--dsw-alias-label-primary);
+}
+
+/* 正文里的项目选择：一列可点的项目名，选完即进草稿 */
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  box-sizing: border-box;
+  /* 定宽而不是收缩到最宽项：否则整块按 max-content 居中，短项目名的左缘跟着漂 */
+  width: 100%;
+  max-width: 300px;
+  margin-top: 4px;
+  /* 不在这里限高裁切：项目多到一屏放不下时由外层 .scroll 整页滚，
+     内部再套一层滚动会出现"最后一行被切一半"且用户不知道还能滚 */
+}
+
+.chooserRow {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--ds-font-size-m);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chooserRow:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.chooserRow:disabled {
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+}
+
+.chooserName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chooserEmpty {
+  padding: 8px 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--ds-font-size-m);
 }

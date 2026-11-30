@@ -21,7 +21,9 @@ import type {
 } from '../types.js'
 import styles from './Agent.module.css'
 
-const TONE_CLASS: Record<string, string> = {
+// CSS Module 的类型是 Record<string, string>，根 tsconfig 开了 noUncheckedIndexedAccess，
+// 取出的每个值都可能是 undefined——这里如实标注，取用处已用 ?? 兜底
+const TONE_CLASS: Record<string, string | undefined> = {
   ok: styles.toneOk,
   error: styles.toneError,
   muted: styles.toneMuted,
@@ -64,9 +66,19 @@ export const PartText = ({ part }: { part: AgentTextPart }) => {
  */
 export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
   const t = useTranslate()
-  const [open, setOpen] = useState(false)
+  /**
+   * 进行中的思考默认展开。
+   *
+   * 收起只在跑完之后才有意义（过程不该比结论醒目）。跑的过程中也收成一行标签的话，
+   * 用户只看到"正在思考…"四个字不动，会以为没在流式——真机反馈正是如此：上游
+   * 已逐字推 reasoning，屏幕上却一个字都没长。所以进行中直接展开，让它能看见在动。
+   *
+   * override 记用户自己的开合选择：点过一次之后就按用户的来，不再被状态变化抢走。
+   */
+  const [override, setOverride] = useState<boolean | null>(null)
   const view = describeReasoningView(part)
   if (view.empty) return null
+  const open = override ?? !view.settled
 
   // 进行中给的是一颗跳动的点，结束时换成一个静态标记：
   // 只看"有没有文字"会让两种情况长得一样，用户会以为 agent 卡住不动了。
@@ -82,7 +94,7 @@ export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
         type="button"
         className={styles.reasoningTrigger}
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        onClick={() => setOverride(!open)}
       >
         <span
           className={view.settled ? styles.reasoningDot : styles.reasoningDotPulse}

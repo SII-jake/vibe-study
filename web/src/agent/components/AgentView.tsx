@@ -15,6 +15,7 @@ import { AgentComposer } from './AgentComposer.js'
 import { AgentInbox } from './AgentInbox.js'
 import { AgentSider } from './AgentSider.js'
 import { ModelPicker } from './ModelPicker.js'
+import { ProjectChooser } from './ProjectChooser.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
 import { PartAttachment, renderPart } from './parts.js'
 import { groupPartsByMessage } from '../parts.js'
@@ -36,6 +37,8 @@ export const AgentView = () => {
   const sessionID = useAgentStore((state) => state.sessionID)
   const scopeID = useAgentStore((state) => state.scopeID)
   const sessions = useAgentStore((state) => state.sessions)
+  // 正文空态要直接列项目：还没选项目时用户不该先钻进侧栏抽屉
+  const projects = useAgentStore((state) => state.projects)
   const connectivity = useAgentStore((state) => state.connectivity)
   const error = useAgentStore((state) => state.error)
   const openScope = useAgentStore((state) => state.openScope)
@@ -174,7 +177,9 @@ export const AgentView = () => {
         <AgentSider
           open={siderOpen}
           onNewSession={(scope) => {
-            void newSession(scope)
+            // 还没选过项目时不进草稿：没有项目的草稿发不出第一条消息，
+            // 而正文里这时正列着项目选择器，让用户在那边选（用户 2026-11-30）
+            if (scope !== '') void newSession(scope)
             setSiderOpen(false)
           }}
           onPickProject={(scope) => {
@@ -195,12 +200,29 @@ export const AgentView = () => {
             }}
           >
             <FileLinkContext.Provider value={openFile}>
-            <div className={styles.column}>
+            {/* 空态（选项目 / 空提示）时给正文列撑满高度，内容才落在屏幕中部 */}
+            <div
+              className={`${styles.column} ${
+                session === null || session.order.length === 0 ? styles.columnFill : ''
+              }`}
+            >
             {/* 草稿态 session 是空状态而不是 null，光判 null 会让正文一片空白；
                 没有任何 part 时同样按空态渲染 */}
             {session === null || session.order.length === 0 ? (
               <div className={styles.empty}>
-                <span>{t('agentEmptyHint')}</span>
+                {/* 还没选项目：就在正文里选，不用先进侧栏抽屉（用户 2026-11-30）。
+                    已经选了项目（草稿态）就只给操作提示，不再重复列一遍项目。 */}
+                {scopeID === '' ? (
+                  <>
+                    <span>{t('agentPickProjectHint')}</span>
+                    <ProjectChooser
+                      projects={projects}
+                      onPick={(scope) => void newSession(scope)}
+                    />
+                  </>
+                ) : (
+                  <span>{t('agentEmptyHint')}</span>
+                )}
               </div>
             ) : (
               <>
