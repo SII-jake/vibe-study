@@ -171,34 +171,37 @@ export const AgentView = () => {
 
       {error ? <div className={styles.errorBar}>{error}</div> : null}
 
-      <div className={styles.body}>
-        {isMobile && siderOpen ? (
+      {/* 手机抽屉盖住整屏，包括顶栏：挂在视图根上，不能放进 .body。
+          .body 是 position: relative，抽屉若在里面就会从顶栏下沿开始量，
+          高度短一整条顶栏（用户 2026-11-30）。 */}
+      {isMobile && siderOpen ? (
+        <>
           <div className={styles.siderMask} onClick={() => setSiderOpen(false)} />
-        ) : null}
+          <div className={siderStyles.drawer}>
+            <AgentSider
+              mobile
+              onCollapse={() => setSiderOpen(false)}
+              onNewSession={(scope) => {
+                // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
+                // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
+                void newSession(scope)
+                setSiderOpen(false)
+              }}
+              onPickProject={(scope) => {
+                // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
+                closeSession()
+                void openScope(scope)
+                setSiderOpen(false)
+              }}
+            />
+          </div>
+        </>
+      ) : null}
+
+      <div className={styles.body}>
         {/* 侧栏与聊天视图同一套骨架与收起行为（用户 2026-11-30）：
-            桌面常驻/收起，移动端抽屉 */}
-        {isMobile ? (
-          siderOpen ? (
-            <div className={siderStyles.drawer}>
-              <AgentSider
-                mobile
-                onCollapse={() => setSiderOpen(false)}
-                onNewSession={(scope) => {
-                  // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
-                  // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
-                  void newSession(scope)
-                  setSiderOpen(false)
-                }}
-                onPickProject={(scope) => {
-                  // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
-                  closeSession()
-                  void openScope(scope)
-                  setSiderOpen(false)
-                }}
-              />
-            </div>
-          ) : null
-        ) : siderCollapsed ? null : (
+            桌面常驻/收起，移动端是上面的整屏抽屉 */}
+        {!isMobile && !siderCollapsed ? (
           <AgentSider
             onCollapse={() => setSiderCollapsed(true)}
             onNewSession={(scope) => {
@@ -209,7 +212,7 @@ export const AgentView = () => {
               void openScope(scope)
             }}
           />
-        )}
+        ) : null}
         {!isMobile && siderCollapsed ? (
           <SiderCollapsed
             onExpand={() => setSiderCollapsed(false)}

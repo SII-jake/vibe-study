@@ -1,6 +1,8 @@
 /* 实验区样式：与聊天视图并列，视觉沿用同一套主题变量。 */
 
 .view {
+  /* 手机抽屉与遮罩挂在这一层并绝对定位，盖住整屏含顶栏（用户 2026-11-30） */
+  position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
