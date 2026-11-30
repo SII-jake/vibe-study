@@ -15,7 +15,6 @@ import { AgentComposer } from './AgentComposer.js'
 import { AgentInbox } from './AgentInbox.js'
 import { AgentSider } from './AgentSider.js'
 import { ModelPicker } from './ModelPicker.js'
-import { ProjectChooser } from './ProjectChooser.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
 import { PartAttachment, renderPart } from './parts.js'
 import { groupPartsByMessage } from '../parts.js'
@@ -37,8 +36,6 @@ export const AgentView = () => {
   const sessionID = useAgentStore((state) => state.sessionID)
   const scopeID = useAgentStore((state) => state.scopeID)
   const sessions = useAgentStore((state) => state.sessions)
-  // 正文空态要直接列项目：还没选项目时用户不该先钻进侧栏抽屉
-  const projects = useAgentStore((state) => state.projects)
   const connectivity = useAgentStore((state) => state.connectivity)
   const error = useAgentStore((state) => state.error)
   const openScope = useAgentStore((state) => state.openScope)
@@ -177,9 +174,9 @@ export const AgentView = () => {
         <AgentSider
           open={siderOpen}
           onNewSession={(scope) => {
-            // 还没选过项目时不进草稿：没有项目的草稿发不出第一条消息，
-            // 而正文里这时正列着项目选择器，让用户在那边选（用户 2026-11-30）
-            if (scope !== '') void newSession(scope)
+            // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
+            // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
+            void newSession(scope)
             setSiderOpen(false)
           }}
           onPickProject={(scope) => {
@@ -210,19 +207,9 @@ export const AgentView = () => {
                 没有任何 part 时同样按空态渲染 */}
             {session === null || session.order.length === 0 ? (
               <div className={styles.empty}>
-                {/* 还没选项目：就在正文里选，不用先进侧栏抽屉（用户 2026-11-30）。
-                    已经选了项目（草稿态）就只给操作提示，不再重复列一遍项目。 */}
-                {scopeID === '' ? (
-                  <>
-                    <span>{t('agentPickProjectHint')}</span>
-                    <ProjectChooser
-                      projects={projects}
-                      onPick={(scope) => void newSession(scope)}
-                    />
-                  </>
-                ) : (
-                  <span>{t('agentEmptyHint')}</span>
-                )}
+                {/* 项目选择在输入框上方的下拉里（用户 2026-11-30）。
+                    正文只留一句提示，不再平铺项目列表——列表会把对话区挤乱。 */}
+                <span>{scopeID === '' ? t('agentPickProjectHint') : t('agentEmptyHint')}</span>
               </div>
             ) : (
               <>

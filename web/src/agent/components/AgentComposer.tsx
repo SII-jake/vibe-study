@@ -44,6 +44,10 @@ export const AgentComposer = () => {
   const attachmentsUploading = useAgentStore((state) => state.attachmentsUploading)
   const uploadFiles = useAgentStore((state) => state.uploadFiles)
   const removeAttachment = useAgentStore((state) => state.removeAttachment)
+  // 新对话还没归属项目时在这里选；选完就是"哪个项目的草稿"
+  const projects = useAgentStore((state) => state.projects)
+  const scopeID = useAgentStore((state) => state.scopeID)
+  const newSession = useAgentStore((state) => state.newSession)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   /** 正在放大的那张草稿图；null 表示没有预览 */
   const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null)
@@ -58,9 +62,11 @@ export const AgentComposer = () => {
 
   // 只有附件、没有文字也是一条合法消息
   const canSend = text.trim() !== '' || attachments.length > 0
+  // 新对话还没选项目：发不出去（建会话必须知道归属项目），先让用户在上方选
+  const ready = sessionID !== '' || scopeID !== ''
 
   const submit = async () => {
-    if (disabled || !canSend || pending) return
+    if (disabled || !ready || !canSend || pending) return
     setPending(true)
     await send(text, attachments)
     setPending(false)
@@ -68,6 +74,23 @@ export const AgentComposer = () => {
 
   return (
     <div className={styles.composerWrap}>
+      {/* 还没有真实会话（新对话 / 刚点新建）时在这里给一个项目下拉（用户 2026-11-30）。
+          既有会话的项目已定，中途换项目没有语义，所以那时不显示。 */}
+      {sessionID === '' ? (
+        <div className={styles.composerProjectRow}>
+          <span className={styles.composerProjectLabel}>{t('agentProject')}</span>
+          <Picker
+            label={t('agentProjectPick')}
+            items={projects.map((project) => ({
+              value: project.id,
+              label: project.name || project.id,
+            }))}
+            current={scopeID}
+            onPick={(value) => void newSession(value)}
+            emptyText={t('agentNoProjects')}
+          />
+        </div>
+      ) : null}
       <div className={styles.composer}>
         {attachments.length > 0 || attachmentsUploading ? (
           <div className={styles.draftAttachments}>
@@ -180,7 +203,7 @@ export const AgentComposer = () => {
         <Button
           size="s"
           className={styles.composerAction}
-          disabled={disabled || !canSend || pending}
+          disabled={disabled || !ready || !canSend || pending}
           onClick={() => void submit()}
           aria-label={t('agentSending')}
         >

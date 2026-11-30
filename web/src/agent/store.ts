@@ -536,15 +536,33 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     closeSource()
     writeLocal(LAST_SCOPE_KEY, scopeID)
     writeLocal(LAST_SESSION_KEY, '')
+    /**
+     * 草稿态换项目时把草稿带过去。
+     *
+     * 草稿按 `draft:<scopeID>` 存，换项目就换了键；不迁移的话，
+     * 用户刚在输入框写的字会在点项目的一瞬间消失。
+     * 目标项目已经有草稿时不覆盖，原草稿留在原项目里，回去还能看到。
+     */
+    const before = get()
+    const drafts = { ...before.drafts }
+    if (before.draft && before.scopeID !== scopeID) {
+      const fromKey = draftKeyOf({ sessionID: '', draft: true, scopeID: before.scopeID })
+      const toKey = draftKeyOf({ sessionID: '', draft: true, scopeID })
+      const carried = drafts[fromKey]
+      if (carried && !drafts[toKey]) {
+        drafts[toKey] = carried
+        delete drafts[fromKey]
+      }
+    }
     set({
       scopeID,
       sessionID: '',
       draft: true,
       error: null,
+      drafts,
       connectivity: 'unknown',
       // 空状态让正文区正常渲染"空提示"，而不是冻住上一次的内容
       session: createAgentSessionState(''),
-      // 草稿按会话分开存在 drafts 里，这里不需要清——切回旧会话时它还在
     })
     return Promise.resolve(null)
   },
@@ -554,6 +572,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (text.trim() === '' && attachments.length === 0) return false
     const before = get()
     if (before.sessionID === '' && !before.draft) return false
+    // 还没有项目就没有可建的会话：让用户先在输入框上方选项目，
+    // 而不是发出去一个必然失败的建会话请求（用户 2026-11-30）
+    if (before.draft && before.scopeID === '') return false
     // 草稿键要在建会话之前取：草稿态用的是 `draft:<scopeID>`，
     // 会话建好后键会变成 sessionID，那时再取就清不掉原来那条草稿了。
     const draftKey = draftKeyOf(before)

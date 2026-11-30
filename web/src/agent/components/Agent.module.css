@@ -1128,57 +1128,6 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* 正文里的项目选择：一列可点的项目名，选完即进草稿 */
-.chooser {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  box-sizing: border-box;
-  /* 定宽而不是收缩到最宽项：否则整块按 max-content 居中，短项目名的左缘跟着漂 */
-  width: 100%;
-  max-width: 300px;
-  margin-top: 4px;
-  /* 不在这里限高裁切：项目多到一屏放不下时由外层 .scroll 整页滚，
-     内部再套一层滚动会出现"最后一行被切一半"且用户不知道还能滚 */
-}
-
-.chooserRow {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-size: var(--ds-font-size-m);
-  text-align: left;
-  cursor: pointer;
-}
-
-.chooserRow:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-.chooserRow:disabled {
-  color: var(--dsw-alias-label-secondary);
-  cursor: default;
-}
-
-.chooserName {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.chooserEmpty {
-  padding: 8px 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: var(--ds-font-size-m);
-}
-
 /* ---------- 图片全屏预览 ---------- */
 
 .previewOverlay {
@@ -1250,4 +1199,31 @@
 /* 适应屏幕态：提示这里可以点开看原尺寸 */
 .previewImage {
   cursor: zoom-in;
+}
+
+/* ---------- 输入框上方的项目下拉（仅新对话） ---------- */
+
+/*
+ * 与输入框胶囊同宽、同一列排布：项目是"这条消息发到哪个项目"，
+ * 属于输入的一部分，不该占正文。
+ */
+.composerProjectRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(var(--message-list-max-width), 100%);
+  margin: 0 auto 8px;
+  padding: 0 2px;
+  box-sizing: border-box;
+}
+
+.composerProjectLabel {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.composerProjectRow .pickerTrigger {
+  flex: 0 1 auto;
+  max-width: 220px;
 }
