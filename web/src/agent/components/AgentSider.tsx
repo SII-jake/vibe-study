@@ -96,11 +96,10 @@ export const AgentSider = ({
       <button
         type="button"
         className={styles.newButton}
-        onClick={() => scopeID !== '' && onNewSession(scopeID)}
-        disabled={scopeID === ''}
+        onClick={() => onNewSession(scopeID)}
       >
         <IconNewChatOutline20 />
-        {scopeID === '' ? t('agentSelectProject') : t('agentNewSession')}
+        {t('agentNewSession')}
       </button>
 
       {projectsError ? <div className={styles.errorBar}>{projectsError}</div> : null}

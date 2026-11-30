@@ -1109,3 +1109,49 @@
 .inboxDismiss:hover {
   color: var(--dsw-alias-label-primary);
 }
+
+/* 正文里的项目选择：一列可点的项目名，选完即进草稿 */
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.chooserRow {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--ds-font-size-m);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chooserRow:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.chooserRow:disabled {
+  color: var(--dsw-alias-label-secondary);
+  cursor: default;
+}
+
+.chooserName {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chooserEmpty {
+  padding: 8px 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: var(--ds-font-size-m);
+}

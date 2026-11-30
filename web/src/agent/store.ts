@@ -137,6 +137,18 @@ export type AgentState = {
 let source: AgentEventSource | null = null
 let generation = 0
 
+/**
+ * 哪些会话的状态已经由 SSE 的 session.status 事件定过。
+ *
+ * 状态表（/global/session/status）相对 SSE 是滞后的：实测 SSE 已报 idle 之后，
+ * 表里仍写着 busy，上游要等运行期收尾才清。轮询无条件覆盖的话，刚跑完的会话会被
+ * 改回 busy，而此后不会再有 session.status 事件来纠正——停止按钮就永久残留。
+ *
+ * 所以分工：SSE 给过的会话以 SSE 为准，轮询只负责"打开时已经在跑"的兜底。
+ * 会话跑完离开状态表时顺手清掉标记，下一轮重新由兜底逻辑接管。
+ */
+const statusFromEvent = new Set<string>()
+
 const closeSource = () => {
   source?.close()
   source = null
@@ -207,16 +219,25 @@ export const useAgentStore = create<AgentState>((set, get) => ({
        *
        * 只在表里**有**这条会话时才覆盖：表里没有可能是刚开跑还没写进去，
        * 这时强行改成 idle 会误判成结束，反而把停止按钮弄没。结束交给 SSE。
+       *
+       * 表相对 SSE 是滞后的（真机实测：SSE 已报 idle 后表里还写着 busy），
+       * 所以 SSE 给过状态的会话不再听表的——否则刚跑完的会话被改回 busy，
+       * 停止按钮就永久残留。
        */
       const { session } = get()
       const entry = session ? sessionStatus[session.sessionID] : undefined
-      if (session && entry) {
+      if (session && entry && !statusFromEvent.has(session.sessionID)) {
         const type = entry.type
         if (type !== session.status) set({ session: { ...session, status: type } })
       }
       // 有会话从表里消失 = 它这一轮跑完了：这时才去刷 recent 拿角标。
       // 每轮都刷是白花的流量，而"跨项目跑完"没有事件可订阅（/event 按 scope）。
       const finished = Object.keys(before).some((id) => sessionStatus[id] === undefined)
+      // 跑完离开状态表就撤掉权威标记，下一轮重新由兜底逻辑接管（否则同名会话
+      // 再次开跑时，轮询会让"打开已在跑的会话"这条兜底失效）
+      for (const id of statusFromEvent) {
+        if (sessionStatus[id] === undefined) statusFromEvent.delete(id)
+      }
       if (finished) void get().loadRecent()
     } catch {
       // 轮询失败不动已有状态：宁可显示上一次的"在跑"，也不要闪成空闲
@@ -328,6 +349,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   openSession: async (sessionID, scopeID) => {
     const current = ++generation
     closeSource()
+    // 打开 = 建立一条新订阅。旧订阅那句"状态以事件为准"不能带过来，
+    // 否则重开一个已在跑的会话时，轮询兜底会被上一轮留下的标记挡掉，
+    // 停止按钮又不出现了。
+    statusFromEvent.delete(sessionID)
     writeLocal(LAST_SCOPE_KEY, scopeID)
     writeLocal(LAST_SESSION_KEY, sessionID)
 
@@ -391,6 +416,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         if (current !== generation) return
         const state = get().session
         if (!state || state.sessionID !== sessionID) return
+        // 状态事件到达即标记：此后这个会话的状态以 SSE 为准，轮询不得覆盖
+        if (event.type === 'session.status') statusFromEvent.add(sessionID)
         const next = applyAgentEvent(state, event)
         if (next !== state) set({ session: next })
       },
