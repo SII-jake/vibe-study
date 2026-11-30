@@ -191,7 +191,6 @@ export const en = {
   agentActivityRunning: 'Running',
   agentActivityPaused: 'Paused',
   agentActivityDone: 'Finished, not viewed',
-  agentNewSession: 'New chat',
   agentNoProjects: 'No projects available. Check that the host is online.',
   agentPickProjectHint: 'Pick a project to start a new chat.',
   agentNoSessions: 'No sessions in this project yet',

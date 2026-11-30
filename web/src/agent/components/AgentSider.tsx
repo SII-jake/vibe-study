@@ -3,14 +3,17 @@
  *
  * "最近"与"项目"是同一批数据的两种切法：前者回到刚做的事，后者按项目翻。
  * 跨项目混排时必须标出所属项目，否则同名会话无法分辨。
+ *
+ * 外层骨架直接复用聊天侧栏的样式类（应用名与收起按钮、胶囊新建、独立滚动列表、
+ * 底部设置）：两个视图的侧栏本来就该长得一样，切换视图时才不会像换了个应用。
+ * 会话行仍是实验区自己的——它要显示运行状态与所属项目。
  */
 import { useTranslate } from '../../i18n/index.js'
-import { IconNewChatOutline20 } from '../../components/base/icons.js'
 import { useAgentStore } from '../store.js'
 import type { AgentProject, AgentSessionSummary } from '../types.js'
 import { describeSessionActivity } from '../activity.js'
+import { SiderSection, SiderShell } from '../../components/sider/SiderShell.js'
 import styles from './Agent.module.css'
-import { ViewSwitcher } from '../../app/ViewSwitcher.js'
 
 const projectNameOf = (session: AgentSessionSummary, projects: AgentProject[]) => {
   const scopeID = session.scope?.id ?? ''
@@ -69,12 +72,15 @@ const ActivityMark = ({ view }: { view: ReturnType<typeof describeSessionActivit
 export const AgentSider = ({
   onNewSession,
   onPickProject,
-  open = false,
+  onCollapse,
+  mobile = false,
 }: {
   onNewSession: (scopeID: string) => void
   onPickProject: (scopeID: string) => void
-  /** 移动端抽屉是否展开；桌面端常驻，忽略该值 */
-  open?: boolean
+  /** 收起侧栏：桌面端收进按钮组，移动端关抽屉 */
+  onCollapse: () => void
+  /** 移动端放进抽屉：外壳要跟着切成抽屉里的宽度与字号 */
+  mobile?: boolean
 }) => {
   const t = useTranslate()
   const projects = useAgentStore((state) => state.projects)
@@ -88,29 +94,25 @@ export const AgentSider = ({
   const recentUnread = useAgentStore((state) => state.recentUnread)
 
   return (
-    <div className={`${styles.sider} ${open ? styles.siderOpen : ''}`}>
-      {/* 与聊天侧栏同位置：两边都能看到切换器，不至于进了实验区就出不去 */}
-      <div className={styles.switchWrap}>
-        <ViewSwitcher />
-      </div>
-      <button
-        type="button"
-        className={styles.newButton}
-        onClick={() => onNewSession(scopeID)}
-      >
-        <IconNewChatOutline20 />
-        {t('agentNewSession')}
-      </button>
-
+    <SiderShell
+      mobile={mobile}
+      onCollapse={onCollapse}
+      onNewChat={() => onNewSession(scopeID)}
+    >
       {projectsError ? <div className={styles.errorBar}>{projectsError}</div> : null}
 
       {recent.length === 0 ? null : (
-        <>
-          <div className={styles.sectionLabel}>
-            {t('agentRecent')}
-            {/* 未读完成总数：侧栏收起时也能看出"有东西跑完了" */}
-            {recentUnread > 0 ? <span className={styles.sectionBadge}>{recentUnread}</span> : null}
-          </div>
+        <SiderSection
+          title={
+            <>
+              {t('agentRecent')}
+              {/* 未读完成总数：侧栏收起时也能看出"有东西跑完了" */}
+              {recentUnread > 0 ? (
+                <span className={styles.sectionBadge}>{recentUnread}</span>
+              ) : null}
+            </>
+          }
+        >
           {recent.map((session) => (
             <button
               key={`recent-${session.id}`}
@@ -134,47 +136,50 @@ export const AgentSider = ({
               </span>
             </button>
           ))}
-        </>
+        </SiderSection>
       )}
 
-      <div className={styles.sectionLabel}>{t('agentProjects')}</div>
-      {projects.length === 0 ? <div className={styles.rowMeta}>{t('agentNoProjects')}</div> : null}
-      {projects.map((project) => (
-        <div key={project.id}>
-          <button
-            type="button"
-            className={`${styles.projectRow} ${project.id === scopeID ? styles.projectRowActive : ''}`}
-            onClick={() => onPickProject(project.id)}
-          >
-            <span className={styles.projectName}>{project.name || project.id}</span>
-          </button>
-          {project.id !== scopeID ? null : sessions.length === 0 ? (
-            <div className={styles.rowMeta} style={{ paddingLeft: 10 }}>
-              {t('agentNoSessions')}
-            </div>
-          ) : (
-            sessions.map((session) => (
-              <button
-                key={session.id}
-                type="button"
-                className={`${styles.sessionRow} ${session.id === sessionID ? styles.rowActive : ''}`}
-                onClick={() => void openSession(session.id, project.id)}
-              >
-                <span className={styles.rowTitleLine}>
-                  <ActivityMark
-                    view={describeSessionActivity({
-                      status: sessionStatus[session.id],
-                      completionNotice: session.completionNotice,
-                    })}
-                  />
-                  <span className={styles.rowTitle}>{session.title || session.id}</span>
-                </span>
-                <span className={styles.rowMeta}>{fmt(session.time?.updated)}</span>
-              </button>
-            ))
-          )}
-        </div>
-      ))}
-    </div>
+      <SiderSection title={t('agentProjects')}>
+        {projects.length === 0 ? (
+          <div className={styles.rowMeta}>{t('agentNoProjects')}</div>
+        ) : null}
+        {projects.map((project) => (
+          <div key={project.id}>
+            <button
+              type="button"
+              className={`${styles.projectRow} ${project.id === scopeID ? styles.projectRowActive : ''}`}
+              onClick={() => onPickProject(project.id)}
+            >
+              <span className={styles.projectName}>{project.name || project.id}</span>
+            </button>
+            {project.id !== scopeID ? null : sessions.length === 0 ? (
+              <div className={styles.rowMeta} style={{ paddingLeft: 10 }}>
+                {t('agentNoSessions')}
+              </div>
+            ) : (
+              sessions.map((session) => (
+                <button
+                  key={session.id}
+                  type="button"
+                  className={`${styles.sessionRow} ${session.id === sessionID ? styles.rowActive : ''}`}
+                  onClick={() => void openSession(session.id, project.id)}
+                >
+                  <span className={styles.rowTitleLine}>
+                    <ActivityMark
+                      view={describeSessionActivity({
+                        status: sessionStatus[session.id],
+                        completionNotice: session.completionNotice,
+                      })}
+                    />
+                    <span className={styles.rowTitle}>{session.title || session.id}</span>
+                  </span>
+                  <span className={styles.rowMeta}>{fmt(session.time?.updated)}</span>
+                </button>
+              ))
+            )}
+          </div>
+        ))}
+      </SiderSection>
+    </SiderShell>
   )
 }

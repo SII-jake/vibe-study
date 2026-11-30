@@ -180,7 +180,6 @@ export const zh = {
   agentActivityRunning: '正在运行',
   agentActivityPaused: '已暂停',
   agentActivityDone: '已跑完，未查看',
-  agentNewSession: '新对话',
   agentNoProjects: '没有可用项目。确认内网主机在线后重试。',
   agentPickProjectHint: '先选一个项目，就能开新对话了。',
   agentNoSessions: '这个项目还没有会话',

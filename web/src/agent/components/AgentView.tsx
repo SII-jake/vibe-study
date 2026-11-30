@@ -17,6 +17,8 @@ import { AgentSider } from './AgentSider.js'
 import { ModelPicker } from './ModelPicker.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
 import { PartAttachment, renderPart } from './parts.js'
+import { setSiderCollapsed, useSettings } from '../../services/settings.js'
+import { SiderCollapsed, siderStyles } from '../../components/sider/SiderShell.js'
 import { groupPartsByMessage } from '../parts.js'
 import type { AgentAttachmentPart } from '../types.js'
 import { decodeFileResponse, toDownloadPayload, triggerDownload } from '../files.js'
@@ -45,6 +47,8 @@ export const AgentView = () => {
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
+  // 侧栏收起状态与聊天视图共用同一份设置：切过去再切回来仍是收起的
+  const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
 
   /**
    * 正文里的相对路径 → 向 Synergy 取字节 → 触发下载。
@@ -171,21 +175,47 @@ export const AgentView = () => {
         {isMobile && siderOpen ? (
           <div className={styles.siderMask} onClick={() => setSiderOpen(false)} />
         ) : null}
-        <AgentSider
-          open={siderOpen}
-          onNewSession={(scope) => {
-            // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
-            // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
-            void newSession(scope)
-            setSiderOpen(false)
-          }}
-          onPickProject={(scope) => {
-            // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
-            closeSession()
-            void openScope(scope)
-            setSiderOpen(false)
-          }}
-        />
+        {/* 侧栏与聊天视图同一套骨架与收起行为（用户 2026-11-30）：
+            桌面常驻/收起，移动端抽屉 */}
+        {isMobile ? (
+          siderOpen ? (
+            <div className={siderStyles.drawer}>
+              <AgentSider
+                mobile
+                onCollapse={() => setSiderOpen(false)}
+                onNewSession={(scope) => {
+                  // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
+                  // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
+                  void newSession(scope)
+                  setSiderOpen(false)
+                }}
+                onPickProject={(scope) => {
+                  // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
+                  closeSession()
+                  void openScope(scope)
+                  setSiderOpen(false)
+                }}
+              />
+            </div>
+          ) : null
+        ) : siderCollapsed ? null : (
+          <AgentSider
+            onCollapse={() => setSiderCollapsed(true)}
+            onNewSession={(scope) => {
+              void newSession(scope)
+            }}
+            onPickProject={(scope) => {
+              closeSession()
+              void openScope(scope)
+            }}
+          />
+        )}
+        {!isMobile && siderCollapsed ? (
+          <SiderCollapsed
+            onExpand={() => setSiderCollapsed(false)}
+            onNewChat={() => void newSession(scopeID)}
+          />
+        ) : null}
         <div className={styles.main}>
           <div
             ref={scrollRef}

@@ -61,47 +61,6 @@
   min-height: 0;
 }
 
-/* ---------- 侧栏 ---------- */
-
-.sider {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: 261px;
-  height: 100%;
-  padding: 6px 12px 0;
-  flex-shrink: 0;
-  border-right: 1px solid var(--dsw-alias-border-l1);
-  background-color: var(--dsw-specific-sidebar-fill);
-  overflow-y: auto;
-}
-
-.switchWrap {
-  flex-shrink: 0;
-  padding: 2px 0 8px;
-}
-
-.newButton {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  width: 100%;
-  height: var(--ds-control-height-l);
-  margin-bottom: 12px;
-  padding: 0 12px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font-size: var(--ds-font-size-m);
-  cursor: pointer;
-}
-
-.newButton:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
 /* 项目：分组标题式的一行，不带缩进，和下面的会话明显分层 */
 .projectRow {
   display: flex;
@@ -158,13 +117,6 @@
 .sessionRow .rowTitle {
   font-size: 13px;
   font-weight: 400;
-}
-
-.sectionLabel {
-  margin: 12px 0 4px;
-  padding-left: 4px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary);
 }
 
 .row {
@@ -998,23 +950,6 @@
 
 /* 移动端：侧栏不再常驻挤占正文，改为隐藏 + 顶部按钮唤出（与聊天视图的抽屉同构） */
 @media not all and (min-width: 768px) {
-  .sider {
-    display: none;
-  }
-
-  .siderOpen {
-    display: flex;
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 800;
-    width: 300px;
-    max-width: calc(100vw - 48px);
-    background-color: var(--dsw-specific-sidebar-fill);
-    box-shadow: 0 0 24px rgba(0, 0, 0, 0.16);
-  }
-
   .siderMask {
     position: absolute;
     inset: 0;
