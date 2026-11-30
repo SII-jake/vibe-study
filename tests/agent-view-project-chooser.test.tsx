@@ -1,15 +1,29 @@
 // @vitest-environment jsdom
 /**
- * 空对话的正文里就能选项目（用户 2026-11-30）。
+ * 项目选择的位置与入口（用户 2026-11-30 二次修订）。
  *
- * 约束：草稿态（已经选完项目、正在写第一条）不能再显示项目选择，
- * 否则用户刚选完又看到一遍列表，输入框还被顶掉。
+ * 第一版把项目平铺在正文中间，实测两个问题：一屏列表把对话区挤得很乱；
+ * 而且只要之前进过别的会话，scopeID 已经有值，新建时正文只剩一句提示，
+ * 根本没有选项目的地方。
+ *
+ * 现在的约定：
+ * - 正文不再平铺项目列表；
+ * - 项目选择在输入框上方的下拉里，新对话随时能换；
+ * - 侧栏"新对话"在任何状态下都进得了草稿（不必先选项目）。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
+  // jsdom 没有 ResizeObserver，Picker 的浮层定位用它测量
+  ;(globalThis as Record<string, unknown>).ResizeObserver =
+    (globalThis as Record<string, unknown>).ResizeObserver ??
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: (query: string) => ({
@@ -61,6 +75,11 @@ const { useAgentStore } = await import('../web/src/agent/store.js')
 let container: HTMLDivElement
 let root: Root
 
+const projects = [
+  { id: 'p1', name: '影响力指数' },
+  { id: 'p2', name: 'vibe-study' },
+]
+
 beforeEach(async () => {
   const { setLocale } = await import('../web/src/services/settings')
   setLocale('zh-CN')
@@ -73,12 +92,9 @@ beforeEach(async () => {
   apiMock.listInbox.mockResolvedValue([])
   apiMock.listAgents.mockResolvedValue([])
   apiMock.listProfiles.mockResolvedValue([])
-  // 不设返回值会让 store 把 models 写成 undefined，ModelPicker 渲染时崩掉（测试桩漏项，非产品缺陷）
+  // 不设返回值会让 store 把 models 写成 undefined，ModelPicker 渲染时崩掉
   apiMock.listModels.mockResolvedValue([])
-  apiMock.listProjects.mockResolvedValue([
-    { id: 'p1', name: '影响力指数' },
-    { id: 'p2', name: 'vibe-study' },
-  ])
+  apiMock.listProjects.mockResolvedValue(projects)
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -88,58 +104,66 @@ afterEach(() => {
   container.remove()
 })
 
-const projects = [
-  { id: 'p1', name: '影响力指数' },
-  { id: 'p2', name: 'vibe-study' },
-]
+/** 正文里的平铺项目列表已移除：这个类名不该再出现 */
+const flatChooserRows = () =>
+  [...container.querySelectorAll('[class*="chooserRow"]')] as HTMLButtonElement[]
 
-/**
- * 只查正文里的选择器（.chooserRow），不查整页文本。
- * 侧栏本来就列出全部项目，拿全页文本断言会永远命中侧栏那一份——
- * 分不清"正文有选择器"和"侧栏有项目列表"。
- */
-const chooserRows = () => [...container.querySelectorAll('[class*="chooserRow"]')] as HTMLButtonElement[]
+/** 输入框上方的项目下拉 */
+const projectTrigger = () =>
+  container.querySelector('[class*="composerProjectRow"] [class*="pickerTrigger"]') as
+    | HTMLButtonElement
+    | null
 
-describe('空对话正文里的项目选择', () => {
-  it('没有会话时正文给项目列表，不用先去侧栏', () => {
+describe('项目选择不再平铺在正文里', () => {
+  it('没有会话时正文不给项目列表', () => {
     useAgentStore.setState({ projects, scopeID: '', session: null })
     act(() => root.render(<AgentView />))
-    const names = chooserRows().map((b) => b.textContent ?? '')
-    expect(names.some((n) => n.includes('影响力指数'))).toBe(true)
-    expect(names.some((n) => n.includes('vibe-study'))).toBe(true)
+    expect(flatChooserRows(), '正文不该再平铺项目').toHaveLength(0)
   })
 
-  it('点一个项目就进这个项目的草稿态', async () => {
-    useAgentStore.setState({ projects, scopeID: '', session: null })
+  it('项目选择改在输入框上方', () => {
+    useAgentStore.setState({ projects, scopeID: 'p2', draft: true, sessionID: '', session: null })
     act(() => root.render(<AgentView />))
-    const btn = chooserRows().find((b) => b.textContent?.includes('vibe-study'))!
+    expect(projectTrigger(), '新对话的项目下拉要在输入框那里').not.toBeNull()
+  })
+
+  it('选过别的会话后新建，仍然有选项目的地方（第一版在这里丢过入口）', async () => {
+    // 模拟"之前进过 p2 的某个会话"：scopeID 有值、sessionID 也有值
+    useAgentStore.setState({
+      projects,
+      scopeID: 'p2',
+      sessionID: 'ses_old',
+      draft: false,
+      session: null,
+    })
+    act(() => root.render(<AgentView />))
+    expect(projectTrigger(), '有真实会话时不该显示（项目已定）').toBeNull()
+
+    // 点侧栏"新对话"进入草稿
+    const newBtn = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === '新对话',
+    ) as HTMLButtonElement
+    expect(newBtn, '侧栏新建按钮文案应为"新对话"').toBeTruthy()
     await act(async () => {
-      btn.click()
+      newBtn.click()
       await Promise.resolve()
     })
-    const state = useAgentStore.getState()
-    expect(state.scopeID).toBe('p2')
-    expect(state.draft).toBe(true)
+
+    expect(useAgentStore.getState().draft, '新建后要进草稿态').toBe(true)
+    expect(projectTrigger(), '进草稿后必须能选项目').not.toBeNull()
   })
 
-  it('草稿态正文不再显示项目列表（刚选完不该又看到一遍）', async () => {
-    useAgentStore.setState({ projects, scopeID: 'p2', draft: true, session: null })
-    act(() => root.render(<AgentView />))
-    expect(chooserRows()).toHaveLength(0)
-  })
-
-  it('还没选项目就点侧栏新建：不进"无项目的草稿"，正文仍是选择器', async () => {
+  it('没选过项目也能经侧栏新建，正文给提示而不是死路', async () => {
     useAgentStore.setState({ projects, scopeID: '', session: null })
     act(() => root.render(<AgentView />))
     const newBtn = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === '新建实验',
+      (b) => b.textContent?.trim() === '新对话',
     ) as HTMLButtonElement
     await act(async () => {
       newBtn.click()
       await Promise.resolve()
     })
-    const state = useAgentStore.getState()
-    expect(state.draft, '没有项目的草稿发不出第一条消息').toBe(false)
-    expect(chooserRows().length).toBeGreaterThan(0)
+    expect(useAgentStore.getState().draft, '没有项目的草稿也要能进（进去再选）').toBe(true)
+    expect(projectTrigger(), '进去之后必须能选项目').not.toBeNull()
   })
 })
