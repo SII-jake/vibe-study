@@ -8,6 +8,12 @@ import {
   type RefObject,
 } from 'react'
 
+/**
+ * 浮层水平宽度上限。钳位要先知道浮层实际宽度，而刚挂载的一帧里
+ * getBoundingClientRect 可能还是 0；用这个上界兜底，保证钳位不失效。
+ */
+const MENU_MAX_WIDTH = 320
+
 /** 浮层与视口边缘的最小间距 */
 export const VIEWPORT_PADDING = 8
 
@@ -49,17 +55,35 @@ export type AnchoredOptions = {
   measureKey?: unknown
 }
 
-const clampLeft = (left: number, width: number) =>
-  Math.max(VIEWPORT_PADDING, Math.min(left, window.innerWidth - width - VIEWPORT_PADDING))
+/**
+ * 水平钳位：左右两端都不许越过内边距。
+ *
+ * viewportWidth 显式传入而非读 window：钳位口径要能被单测覆盖，
+ * 手机实测出过"左半边飞出窗口"，靠读 window 的函数测不到。
+ */
+export const clampLeft = (left: number, width: number, viewportWidth: number) =>
+  Math.max(VIEWPORT_PADDING, Math.min(left, viewportWidth - width - VIEWPORT_PADDING))
 
-const alignLeft = (anchor: DOMRect, width: number, align: Align, alignOffset: number) => {
+/**
+ * 按对齐方式算出浮层左缘，并做两端钳位。
+ *
+ * 'end' 分支曾是裸 Math.max(VIEWPORT_PADDING, ...)：只挡住负值，没挡右溢出，
+ * 且在 maxHeight 分支里连这个函数都没走——浮层因此会整块飘到视口左侧之外。
+ */
+export const alignLeft = (
+  anchor: Pick<DOMRect, 'left' | 'width' | 'right'>,
+  width: number,
+  align: Align,
+  alignOffset: number,
+  viewportWidth: number,
+) => {
   if (align === 'center') {
-    return clampLeft(anchor.left + anchor.width / 2 - width / 2 + alignOffset, width)
+    return clampLeft(anchor.left + anchor.width / 2 - width / 2 + alignOffset, width, viewportWidth)
   }
   if (align === 'end') {
-    return Math.max(VIEWPORT_PADDING, anchor.right - width + alignOffset)
+    return clampLeft(anchor.right - width + alignOffset, width, viewportWidth)
   }
-  return clampLeft(anchor.left + alignOffset, width)
+  return clampLeft(anchor.left + alignOffset, width, viewportWidth)
 }
 
 /** 只有一侧放得下时用那一侧；两侧都放得下用优先侧；都放不下时退到空间更大的一侧 */
@@ -137,7 +161,7 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       const resolved = resolveSide(spaceAbove, spaceBelow, side, height)
       applyPosition({
         top: resolved === 'top' ? rect.top - offset - height : rect.bottom + offset,
-        left: alignLeft(rect, width, align, alignOffset),
+        left: alignLeft(rect, width, align, alignOffset, window.innerWidth),
       })
       return
     }
@@ -146,12 +170,16 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
     const available = Math.max(0, resolved === 'top' ? spaceAbove : spaceBelow)
     // 内容比可用空间小时按内容收口，避免浮层留出多余空白
     const height = Math.max(40, Math.min(maxHeight, available, floating.scrollHeight + 2))
+    // 这里原来只给 right、不给 left：300px 宽的下拉挂在靠左的锚点上时，
+    // 右缘对齐锚点右缘会把左缘算成负数，整块飘出视口左边界（手机实测）。
+    // 改用与无 maxHeight 分支同一个 alignLeft，两端都钳位。
+    const menuWidth = Math.min(floating.getBoundingClientRect().width, MENU_MAX_WIDTH)
     applyPosition({
       top:
         resolved === 'top'
           ? Math.max(VIEWPORT_PADDING, rect.top - offset - height)
           : rect.bottom + offset,
-      right: Math.max(VIEWPORT_PADDING, window.innerWidth - rect.right),
+      left: alignLeft(rect, menuWidth, align, alignOffset, window.innerWidth),
       maxHeight: height,
     })
   }, [align, alignOffset, applyPosition, floatingRef, getAnchor, maxHeight, minSpace, offset, side])

@@ -4,14 +4,20 @@
  * 发送不禁用：会话忙时上游会自己排队（返回 status: "queued"），客户端只要把
  * "已排队"标出来，不需要另外造锁——那样反而会出现"我看它空着但发不出去"。
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { Button } from '../../components/base/Button.js'
-import { IconSendOutline16, IconStopFill16 } from '../../components/base/icons.js'
+import { IconButton } from '../../components/base/IconButton.js'
+import {
+  IconPaperclipOutline16,
+  IconSendOutline16,
+  IconStopFill16,
+} from '../../components/base/icons.js'
 import { useAgentStore } from '../store.js'
 import { Picker } from './Picker.js'
 import { resolveAgentChoice } from '../parts.js'
+import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
 
 export const AgentComposer = () => {
@@ -33,14 +39,22 @@ export const AgentComposer = () => {
   const profiles = useAgentStore((state) => state.profiles)
   const currentProfile = useAgentStore((state) => state.currentProfile)
   const setProfile = useAgentStore((state) => state.setProfile)
+  const attachments = useAgentStore((state) => state.attachments)
+  const attachmentsUploading = useAgentStore((state) => state.attachmentsUploading)
+  const uploadFiles = useAgentStore((state) => state.uploadFiles)
+  const removeAttachment = useAgentStore((state) => state.removeAttachment)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   // 草稿态（点了新建但还没发消息）必须能输入，否则永远发不出第一条
   const disabled = sessionID === '' && !draft
 
+  // 只有附件、没有文字也是一条合法消息
+  const canSend = text.trim() !== '' || attachments.length > 0
+
   const submit = async () => {
-    if (disabled || text.trim() === '' || pending) return
+    if (disabled || !canSend || pending) return
     setPending(true)
-    const ok = await send(text)
+    const ok = await send(text, attachments)
     if (ok) setText('')
     setPending(false)
   }
@@ -48,6 +62,34 @@ export const AgentComposer = () => {
   return (
     <div className={styles.composerWrap}>
       <div className={styles.composer}>
+        {attachments.length > 0 || attachmentsUploading ? (
+          <div className={styles.draftAttachments}>
+            {attachments.map((item, index) => (
+              <div className={styles.draftAttachment} key={`${item.asset.id}-${index}`}>
+                {item.asset.mime.startsWith('image/') ? (
+                  <img
+                    className={styles.draftThumb}
+                    src={assetUrlToSrc(item.asset.url)}
+                    alt={item.filename}
+                  />
+                ) : (
+                  <span className={styles.draftFileIcon}>{item.filename.split('.').pop() ?? ''}</span>
+                )}
+                <button
+                  type="button"
+                  className={styles.draftRemove}
+                  aria-label={t('agentAttachmentRemove')}
+                  onClick={() => removeAttachment(index)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {attachmentsUploading ? (
+              <div className={styles.draftAttachmentLoading}>{t('agentAttachmentUploading')}</div>
+            ) : null}
+          </div>
+        ) : null}
         <div className={styles.composerMain}>
           <textarea
           className={styles.composerInput}
@@ -66,6 +108,25 @@ export const AgentComposer = () => {
         </div>
         {/* 与 Synergy 同构：选择器收在胶囊内部下沿，只影响"下一条消息怎么跑" */}
         <div className={styles.composerFoot}>
+          <IconButton
+            size="xs"
+            icon={<IconPaperclipOutline16 />}
+            tooltip={t('agentAttachmentAdd')}
+            disabled={disabled || attachmentsUploading}
+            onClick={() => fileInputRef.current?.click()}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            hidden
+            accept="image/*"
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? [])
+              event.target.value = ''
+              if (files.length > 0) void uploadFiles(files)
+            }}
+          />
           <Picker
             label={agentsLoading ? t('agentPickerLoading') : t('agentPicker')}
             items={agents.map((agent) => ({
@@ -98,7 +159,7 @@ export const AgentComposer = () => {
         ) : null}
         <Button
           size="s"
-          disabled={disabled || text.trim() === '' || pending}
+          disabled={disabled || !canSend || pending}
           onClick={() => void submit()}
           aria-label={t('agentSending')}
         >

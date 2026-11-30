@@ -244,7 +244,8 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: 280px;
+  /* 同上：窄屏不超出视口 */
+  width: min(280px, calc(100vw - 16px));
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -645,7 +646,8 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: 300px;
+  /* 上限 300，但永不宽过视口减去两侧内边距：极窄屏上配合 JS 钳位才能整块可见 */
+  width: min(300px, calc(100vw - 16px));
   overflow-y: auto;
   padding: 6px;
   border: 1px solid var(--dsw-alias-border-l1);
@@ -726,6 +728,101 @@
   box-shadow:
     0 4px 10px rgba(0, 0, 0, 0.02),
     0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+/* 待发附件：缩略图 + 移除按钮，铺在输入区上面一行 */
+.draftAttachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0 8px;
+}
+
+.draftAttachment {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.draftThumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* 非图片附件：显示扩展名，别留一块空白方块 */
+.draftFileIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.draftRemove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.draftAttachmentLoading {
+  display: flex;
+  align-items: center;
+  width: 56px;
+  height: 56px;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px dashed var(--dsw-alias-border-l2-darkmode-thin);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* 消息里呈现的附件 */
+.partAttachment {
+  display: block;
+  margin: 8px 0;
+}
+
+.partAttachmentImage {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+.partAttachmentFile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  text-decoration: none;
+  word-break: break-all;
 }
 
 .composerMain {

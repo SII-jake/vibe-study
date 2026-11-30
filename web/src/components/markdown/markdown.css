@@ -150,10 +150,12 @@
   padding-left: 14px;
 }
 
+/* 表格撑满可用宽度：原来是 width: max-content——内容窄就缩到内容宽，
+   容器的剩余空间全空在右边（手机实测"只占 2/3、右侧留白"）。
+   窄屏放不下时由 .markdown-table-wrapper 的横向滚动兜底，不会被裁。 */
 .ds-markdown table {
   border-collapse: collapse;
-  width: max-content;
-  max-width: max-content;
+  width: 100%;
 }
 .ds-markdown th {
   text-align: start;
