@@ -7,7 +7,6 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
-import { Button } from '../../components/base/Button.js'
 import { IconMenuOutline20 } from '../../components/base/icons.js'
 import { useIsMobile } from '../../app/viewport.js'
 import * as api from '../api.js'
@@ -16,8 +15,9 @@ import { AgentComposer } from './AgentComposer.js'
 import { AgentSider } from './AgentSider.js'
 import { ModelPicker } from './ModelPicker.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
-import { renderPart } from './parts.js'
+import { PartAttachment, renderPart } from './parts.js'
 import { groupPartsByMessage } from '../parts.js'
+import type { AgentAttachmentPart } from '../types.js'
 import { decodeFileResponse, toDownloadPayload, triggerDownload } from '../files.js'
 import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
 import styles from './Agent.module.css'
@@ -29,7 +29,7 @@ const STATUS_KEY = {
   paused: 'agentStatusPaused',
 } as const
 
-export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
+export const AgentView = () => {
   const t = useTranslate()
   const session = useAgentStore((state) => state.session)
   const sessionID = useAgentStore((state) => state.sessionID)
@@ -150,9 +150,6 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
         ) : null}
         <span style={{ flex: 1 }} />
         {session ? <ModelPicker /> : null}
-        <Button variant="outlined" size="s" onClick={onLeave}>
-          {t('viewChat')}
-        </Button>
       </div>
 
       {error ? <div className={styles.errorBar}>{error}</div> : null}
@@ -198,13 +195,20 @@ export const AgentView = ({ onLeave }: { onLeave: () => void }) => {
                   group.role === 'user' ? (
                     // 用户的话用气泡靠右，与聊天视图一致；否则与 agent 输出混成一团
                     <div key={group.messageID} className={`${styles.turn} ${styles.turnUser}`}>
-                      {group.parts.map((part) =>
-                        part.type === 'text' ? (
-                          <div key={part.id} className={styles.bubble}>
-                            {(part as { text: string }).text}
-                          </div>
-                        ) : null,
-                      )}
+                       {group.parts.map((part) => {
+                         if (part.type === 'text') {
+                           return (
+                             <div key={part.id} className={styles.bubble}>
+                               {(part as { text: string }).text}
+                             </div>
+                           )
+                         }
+                         // 附件也要显示：发出去的图片看不见，用户会以为没传上去
+                         if (part.type === 'attachment') {
+                           return <PartAttachment key={part.id} part={part as AgentAttachmentPart} />
+                         }
+                         return null
+                       })}
                     </div>
                   ) : (
                     <div key={group.messageID} className={`${styles.turn} ${styles.turnAssistant}`}>

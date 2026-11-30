@@ -15,8 +15,16 @@ import { stripSlash } from './config.mjs'
 /** 请求体上限：与主 handler 同量级即可；Synergy 的 prompt 也带不了这么大。 */
 const DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024
 
-/** 路径段只接受安全字符：挡住斜杠、点段与编码后的分隔符。 */
+/** 路径段只接受安全字符：挡住斜杠与编码后的分隔符。 */
 const SEGMENT = /^[A-Za-z0-9_-]+$/
+
+/**
+ * 允许点的路径段：资产 id 形如 `3c6ed5fc41c950bf.png`，按 SEGMENT 会整条被拒。
+ * 放开点的同时仍禁点段——含 `..` 一律不受理，配合"不接受斜杠"就没有穿目录的余地。
+ */
+const SEGMENT_DOTTED = /^[A-Za-z0-9_.-]+$/
+
+const segmentSafe = (part) => SEGMENT.test(part) || (SEGMENT_DOTTED.test(part) && !part.includes('..'))
 
 /** 权限档位的合法值，与上游 ControlProfile 枚举一致。 */
 const CONTROL_PROFILES = ['guarded', 'autonomous', 'full_access']
@@ -45,7 +53,9 @@ function readBody(request, maxBytes) {
       }
       chunks.push(chunk)
     })
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    // 返回 Buffer 而不是字符串：上传是 multipart，里面有图片二进制，
+    // 早先这里统一 toString('utf8')，非 UTF-8 字节会被替换成 U+FFFD，文件就废了。
+    request.on('end', () => resolve(Buffer.concat(chunks)))
     request.on('error', reject)
   })
 }
@@ -195,6 +205,22 @@ const ROUTES = [
     }),
   },
   {
+    method: 'POST',
+    match: (parts) => (parts.length === 1 && parts[0] === 'assets' ? {} : null),
+    rewrite: (_m, { query }) => ({ path: '/asset', query: queryOf(query, SCOPE_KEYS) }),
+    // multipart 上传：请求体是二进制，必须原样透传，不能按 JSON 解析
+    raw: true,
+  },
+  {
+    method: 'GET',
+    match: (parts) =>
+      parts.length === 2 && parts[0] === 'assets' ? { assetID: parts[1] } : null,
+    rewrite: ({ assetID }, { query }) => ({
+      path: `/asset/${assetID}`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
     method: 'GET',
     match: (parts) => (parts.length === 1 && parts[0] === 'files' ? {} : null),
     /**
@@ -305,7 +331,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
 
     const rest = url.pathname.slice(prefix.length).replace(/^\//, '')
     const parts = rest === '' ? [] : rest.split('/')
-    const safe = parts.every((part) => SEGMENT.test(part))
+    const safe = parts.every(segmentSafe)
 
     const route = safe
       ? ROUTES.find((candidate) => candidate.method === request.method && candidate.match(parts) !== null)
@@ -338,22 +364,29 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
         else sendJson(response, 400, { error: '读取请求体失败' })
         return true
       }
-      if (raw !== '') {
-        let parsed
-        try {
-          parsed = JSON.parse(raw)
-        } catch {
-          sendJson(response, 400, { error: '请求体不是合法 JSON' })
-          return true
+      if (raw.length > 0) {
+        const incomingType = String(request.headers['content-type'] ?? '')
+        if (route.raw || !incomingType.includes('application/json')) {
+          // 非 JSON（如 multipart 上传）：字节原样透传，content-type 连同 boundary 一起带过去
+          body = raw
+          if (incomingType !== '') headers['Content-Type'] = incomingType
+        } else {
+          let parsed
+          try {
+            parsed = JSON.parse(raw.toString('utf8'))
+          } catch {
+            sendJson(response, 400, { error: '请求体不是合法 JSON' })
+            return true
+          }
+          const next = route.transformBody ? route.transformBody(parsed) : parsed
+          // transformBody 可以拒收（值不合法）：直接 400，别把半截请求打到上游
+          if (next && typeof next === 'object' && typeof next.invalid === 'string') {
+            sendJson(response, 400, { error: next.invalid })
+            return true
+          }
+          body = JSON.stringify(next)
+          headers['Content-Type'] = 'application/json'
         }
-        const next = route.transformBody ? route.transformBody(parsed) : parsed
-        // transformBody 可以拒收（值不合法）：直接 400，别把半截请求打到上游
-        if (next && typeof next === 'object' && typeof next.invalid === 'string') {
-          sendJson(response, 400, { error: next.invalid })
-          return true
-        }
-        body = JSON.stringify(next)
-        headers['Content-Type'] = 'application/json'
       }
     }
 

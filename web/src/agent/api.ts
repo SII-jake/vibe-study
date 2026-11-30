@@ -4,6 +4,7 @@
  * 手机不直连 Synergy：4091 只绑回环，公网唯一入口是 8787 的白名单转发。
  * 这里因此只认相对路径，不引入第二套上游地址配置。
  */
+import type { AgentAsset, MessagePartInput } from './attachments.js'
 import type {
   AgentProject,
   AgentSessionSummary,
@@ -95,7 +96,7 @@ export const listMessages = (
 export const sendMessage = (
   sessionID: string,
   scopeID: string,
-  text: string,
+  parts: MessagePartInput[],
   agent?: string,
 ): Promise<{ status: string; messageID?: string }> =>
   requestJson(`/api/agent/sessions/${encodeURIComponent(sessionID)}/messages?scopeID=${encodeURIComponent(scopeID)}`, {
@@ -103,8 +104,23 @@ export const sendMessage = (
     headers: { 'Content-Type': 'application/json' },
     // agent 是每条消息级的（上游 /input 的 agent 字段），不是会话级：
     // 同一个会话里换 agent 只影响下一条消息
-    body: JSON.stringify({ parts: [{ type: 'text', text }], ...(agent ? { agent } : {}) }),
+    body: JSON.stringify({ parts, ...(agent ? { agent } : {}) }),
   })
+
+/**
+ * 上传附件，返回上游资产信息。
+ *
+ * 走 multipart：文件二进制不能塞进 JSON（base64 会膨胀 33% 且上游只收 multipart）。
+ */
+export const uploadAsset = async (scopeID: string, file: File): Promise<AgentAsset> => {
+  const form = new FormData()
+  form.append('file', file, file.name)
+  const params = new URLSearchParams({ scopeID })
+  return requestJson<AgentAsset>(`/api/agent/assets?${params.toString()}`, {
+    method: 'POST',
+    body: form,
+  })
+}
 
 /** 停止生成。 */
 export const abortSession = (sessionID: string, scopeID: string): Promise<unknown> =>

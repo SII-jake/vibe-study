@@ -69,7 +69,13 @@ describe('新建会话只进草稿，不落会话', () => {
 
     expect(ok).toBe(true)
     expect(apiMock.createSession).toHaveBeenCalledTimes(1)
-    expect(apiMock.sendMessage).toHaveBeenCalledWith('ses_new', SCOPE, '你好', undefined)
+    // 发消息的载荷是 parts 数组（附件也要走同一条路），不再是裸文本
+    expect(apiMock.sendMessage).toHaveBeenCalledWith(
+      'ses_new',
+      SCOPE,
+      [{ type: 'text', text: '你好' }],
+      undefined,
+    )
 
     const state = useAgentStore.getState()
     expect(state.sessionID).toBe('ses_new')
@@ -141,5 +147,32 @@ describe('草稿的清理', () => {
     const state = useAgentStore.getState()
     expect(state.draft).toBe(false)
     expect(state.sessionID).toBe('ses_old')
+  })
+})
+
+describe('agent 清单的加载时机', () => {
+  it('从「最近」直接进会话（未点过项目）时也要拉 agent 清单', async () => {
+    // 现场：scopeID 恒为空（导航记忆只写不读），initAgent 因此从不拉清单，
+    // 选择器被禁用 → 用户报"Agent 没法选择"。
+    apiMock.listAgents.mockResolvedValue([
+      { name: 'pico', description: '' },
+      { name: 'atlas', description: '' },
+    ])
+    useAgentStore.setState({ scopeID: '' })
+
+    await useAgentStore.getState().loadAgents('')
+
+    expect(apiMock.listAgents).toHaveBeenCalledWith('')
+    expect(useAgentStore.getState().agents.map((a) => a.name)).toEqual(['pico', 'atlas'])
+  })
+
+  it('打开已有会话时补拉 agent 清单（不依赖先前是否点过项目）', async () => {
+    apiMock.listAgents.mockResolvedValue([{ name: 'pico', description: '' }])
+    useAgentStore.setState({ scopeID: '', agents: [] })
+
+    await useAgentStore.getState().openSession('ses_x', SCOPE)
+
+    expect(apiMock.listAgents).toHaveBeenCalled()
+    expect(useAgentStore.getState().agents).toHaveLength(1)
   })
 })

@@ -11,6 +11,7 @@ import { subscribeAgentEvents, type AgentEventSource } from './events.js'
 import { applyAgentEvent, createAgentSessionState, type AgentSessionState } from './parts.js'
 import type { AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
 import { resolveAgentChoice } from './parts.js'
+import { buildMessageParts, type DraftAttachment } from './attachments.js'
 import type { AgentProject, AgentSessionSummary } from './types.js'
 
 /** 导航记忆：只记 id，不存消息。 */
@@ -87,8 +88,15 @@ export type AgentState = {
   openScope: (scopeID: string) => Promise<void>
   openSession: (sessionID: string, scopeID: string) => Promise<void>
   newSession: (scopeID: string) => Promise<string | null>
+  /** 上传附件：成功后进草稿列表，随下一条消息发出 */
+  uploadFiles: (files: File[]) => Promise<void>
+  /** 已选待发送的附件 */
+  attachments: DraftAttachment[]
+  attachmentsUploading: boolean
+  removeAttachment: (index: number) => void
+  /** 上传失败时按描述重试 */
   closeSession: () => void
-  send: (text: string) => Promise<boolean>
+  send: (text: string, attachments?: DraftAttachment[]) => Promise<boolean>
   stop: () => Promise<void>
   reset: () => void
 }
@@ -120,6 +128,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   agents: [],
   agentsLoading: false,
   currentAgent: '',
+  attachments: [],
+  attachmentsUploading: false,
   profiles: [],
   currentProfile: '',
   error: null,
@@ -182,6 +192,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   loadAgents: async (scopeID) => {
+    // scopeID 可以为空：上游 /agent 不带作用域也返回清单（实测 54 个）。
+    // 之前只在 openScope 里调用，而首次进入时 scopeID 恒为空（导航记忆只写不读），
+    // 于是从「最近」直接进会话的人永远拿不到清单，选择器一直是禁用的。
     set({ agentsLoading: true })
     try {
       const agents = await api.listAgents(scopeID)
@@ -293,6 +306,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       },
     })
 
+    // agent 清单与会话无关（上游按项目过滤，但不影响"有哪些可选"），
+    // 这里补一次：从「最近」直接进会话的人没点过项目，否则清单一直是空的。
+    if (get().agents.length === 0) void get().loadAgents(scopeID)
+
     // 模型以会话详情为准：列表不带 modelSelection，只有详情返回它
     void api
       .getSession(sessionID, scopeID)
@@ -321,6 +338,29 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       })
   },
 
+  uploadFiles: async (files) => {
+    if (files.length === 0) return
+    const { scopeID } = get()
+    set({ attachmentsUploading: true })
+    try {
+      const uploaded = await Promise.all(
+        files.map(async (file) => ({ asset: await api.uploadAsset(scopeID, file), filename: file.name })),
+      )
+      set({
+        attachments: [...get().attachments, ...uploaded],
+        attachmentsUploading: false,
+      })
+    } catch (cause) {
+      set({
+        attachmentsUploading: false,
+        error: cause instanceof Error ? cause.message : String(cause),
+      })
+    }
+  },
+
+  removeAttachment: (index) =>
+    set({ attachments: get().attachments.filter((_, i) => i !== index) }),
+
   closeSession: () => {
     // 关掉当前会话（含草稿）：草稿不能跟着跨项目，否则切换后仍停在"可发首条"的状态
     generation += 1
@@ -344,12 +384,15 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       connectivity: 'unknown',
       // 空状态让正文区正常渲染"空提示"，而不是冻住上一次的内容
       session: createAgentSessionState(''),
+      // 待发附件属于上一条草稿，切走就清，别串到新会话
+      attachments: [],
     })
     return Promise.resolve(null)
   },
 
-  send: async (text) => {
-    if (text.trim() === '') return false
+  send: async (text, attachments = []) => {
+    // 只有附件、没有文字也是合法的一条消息
+    if (text.trim() === '' && attachments.length === 0) return false
     const before = get()
     if (before.sessionID === '' && !before.draft) return false
 
@@ -385,8 +428,12 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const after = get()
     // 用户没选过就跟这个会话实际在跑的 agent，避免悄悄换人；都空就不传
     const agent = resolveAgentChoice(after.currentAgent, after.session?.lastAgent ?? '')
+    const parts = buildMessageParts(text, attachments)
+    if (parts.length === 0) return false
     try {
-      await api.sendMessage(sessionID, after.scopeID, text, agent || undefined)
+      await api.sendMessage(sessionID, after.scopeID, parts, agent || undefined)
+      // 发出去了才清附件：失败时留着，用户不用重新选一遍文件
+      set({ attachments: [] })
       return true
     } catch (cause) {
       set({ error: cause instanceof Error ? cause.message : String(cause) })
@@ -414,6 +461,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       workspace: null,
       agents: [],
       currentAgent: '',
+      attachments: [],
+      attachmentsUploading: false,
       profiles: [],
       currentProfile: '',
       scopeID: '',
@@ -488,6 +537,7 @@ export const initAgent = async () => {
     state.loadProjects(),
     state.loadRecent(),
     state.loadProfiles(),
-    state.scopeID !== '' ? state.loadAgents(state.scopeID) : Promise.resolve(),
+    // 不带作用域也拉：清单与具体项目无关，缺了它选择器就是灰的
+    state.loadAgents(state.scopeID),
   ])
 }

@@ -10,7 +10,9 @@ import { useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { Markdown } from '../../components/markdown/Markdown.js'
 import { describeReasoningView, describeToolState } from '../parts.js'
+import { describeAttachment } from '../attachments.js'
 import type {
+  AgentAttachmentPart,
   AgentPart,
   AgentReasoningPart,
   AgentStepFinishPart,
@@ -161,6 +163,31 @@ export const PartStepFinish = ({ part }: { part: AgentStepFinishPart }) => {
   return <div className={styles.toolLabel}>{parts.join(' · ')}</div>
 }
 
+/**
+ * 消息里的附件。
+ *
+ * 图片直接显示，其余给一行文件链接。`asset://` 地址浏览器认不得，
+ * 必须经转发层读字节（describeAttachment 里换成了 /api/agent/assets/{id}）。
+ */
+export const PartAttachment = ({ part }: { part: AgentAttachmentPart }) => {
+  const view = describeAttachment(part)
+  if (view.src === '') return null
+  if (view.kind === 'image') {
+    return (
+      <div className={styles.partAttachment}>
+        <img className={styles.partAttachmentImage} src={view.src} alt={view.filename} />
+      </div>
+    )
+  }
+  return (
+    <div className={styles.partAttachment}>
+      <a className={styles.partAttachmentFile} href={view.src} download={view.filename}>
+        {view.filename}
+      </a>
+    </div>
+  )
+}
+
 /** 按 part 类型分发；未实现的类型直接跳过，不占位。 */
 export const renderPart = (part: AgentPart) => {
   switch (part.type) {
@@ -172,6 +199,8 @@ export const renderPart = (part: AgentPart) => {
       return <PartTool key={part.id} part={part as AgentToolPart} />
     case 'step-finish':
       return <PartStepFinish key={part.id} part={part as AgentStepFinishPart} />
+    case 'attachment':
+      return <PartAttachment key={part.id} part={part as AgentAttachmentPart} />
     default:
       return null
   }

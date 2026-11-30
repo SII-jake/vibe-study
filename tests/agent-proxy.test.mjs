@@ -179,6 +179,40 @@ describe('Synergy 转发白名单', () => {
     ])
   })
 
+  it('上传附件走 /asset，multipart 原样透传（不能按 JSON 解析，会毁掉二进制）', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'a.png', url: 'asset://a.png', mime: 'image/png', size: 4 }),
+    )
+
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'a.png')
+    const response = await fetch(`${proxy.origin}/api/agent/assets?scopeID=proj1`, {
+      method: 'POST',
+      body: form,
+    })
+
+    expect(response.status).toBe(200)
+    const call = upstream.calls[0]
+    expect(call.method).toBe('POST')
+    expect(call.url).toBe('/asset?scopeID=proj1')
+    // 必须原样带上 multipart 的 content-type（含 boundary），否则上游解析不出文件
+    expect(call.headers['content-type']).toContain('multipart/form-data')
+    expect(call.body).toContain('PNG')
+  })
+
+  it('读取附件字节走 /asset/{id}，响应不按 JSON 改写', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length })
+      response.end(png)
+    })
+
+    const response = await fetch(`${proxy.origin}/api/agent/assets/a.png?scopeID=proj1`)
+    expect(upstream.calls[0].url).toBe('/asset/a.png?scopeID=proj1')
+    expect(response.headers.get('content-type')).toBe('image/png')
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(png)
+  })
+
   it('agent 清单要裁：上游 54 个 / 524KB，含完整 prompt，原样给手机会卡', async () => {
     const { upstream, proxy } = await wire((request, response) =>
       json(response, 200, [

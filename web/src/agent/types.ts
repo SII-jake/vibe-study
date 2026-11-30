@@ -86,7 +86,18 @@ export type AgentStepFinishPart = {
   reason?: string
 }
 
-/** 其它 part（patch / snapshot / attachment / retry / step-start…）暂不呈现。 */
+/** 附件：用户发出的图片/文件，或 agent 交回的产物。 */
+export type AgentAttachmentPart = {
+  id: string
+  sessionID: string
+  messageID: string
+  type: 'attachment'
+  mime: string
+  url: string
+  filename?: string
+}
+
+/** 其它 part（patch / snapshot / retry / step-start…）暂不呈现。 */
 export type AgentOtherPart = {
   id: string
   sessionID: string
@@ -99,6 +110,7 @@ export type AgentPart =
   | AgentReasoningPart
   | AgentToolPart
   | AgentStepFinishPart
+  | AgentAttachmentPart
   | AgentOtherPart
 
 // ---------- 提问与权限 ----------
