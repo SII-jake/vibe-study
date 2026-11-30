@@ -102,13 +102,77 @@ describe('Synergy 转发白名单', () => {
     expect(upstream.calls[0].url).toBe('/scope?scopeID=home')
   })
 
-  it('GET /api/agent/recent 固定排序与条数上限', async () => {
-    const { upstream, proxy } = await wire((request, response) => json(response, 200, { data: [] }))
-
-    await fetch(`${proxy.origin}/api/agent/recent?limit=10`)
-    expect(upstream.calls[0].url).toBe(
-      '/global/session?sortBy=updated&sortDir=desc&archived=exclude&limit=10',
+  it('GET /api/agent/recent 走 /global/recent：只有它带「跑完了」标记', async () => {
+    // /global/session 的条目只有 id/title/scope/time/lastExchange，没有 completionNotice，
+    // 也就没法在侧栏标出"哪个会话跑完了"——这正是用户要的那件事。
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, {
+        items: [
+          {
+            id: 'ses_a',
+            scopeID: 'proj1',
+            title: '跑完的那个',
+            lastActivityAt: 1796000000000,
+            createdAt: 1795000000000,
+            updatedAt: 1796000000000,
+            completionNotice: { unread: true, unreadCount: 2 },
+          },
+        ],
+        nextCursor: null,
+        total: 1,
+        unreadCompletionCount: 2,
+      }),
     )
+
+    const body = await (await fetch(`${proxy.origin}/api/agent/recent?limit=10`)).json()
+
+    // parentOnly 必须是 true：否则子会话（Cortex/委派）会混进"最近"
+    expect(upstream.calls[0].url).toBe('/global/recent?parentOnly=true&limit=10')
+    expect(body.items[0].completionNotice).toEqual({ unread: true, unreadCount: 2 })
+    expect(body.unreadCompletionCount).toBe(2)
+  })
+
+  it('recent 条目做字段适配：scopeID/updatedAt 归一成 scope/time，前端只认一种形状', async () => {
+    // /global/recent 给的是扁平字段（scopeID、lastActivityAt、updatedAt），
+    // 而 /session 的条目是嵌套的 scope/time。前端不该为两个列表写两套读法。
+    const { proxy } = await wire((request, response) =>
+      json(response, 200, {
+        items: [
+          {
+            id: 'ses_a',
+            scopeID: 'proj1',
+            scopeType: 'project',
+            title: 'T',
+            createdAt: 1795000000000,
+            updatedAt: 1796000000000,
+            lastActivityAt: 1796000000000,
+            completionNotice: { unread: true, unreadCount: 1 },
+          },
+        ],
+        nextCursor: null,
+        total: 1,
+        unreadCompletionCount: 1,
+      }),
+    )
+
+    const body = await (await fetch(`${proxy.origin}/api/agent/recent?limit=10`)).json()
+    const item = body.items[0]
+    expect(item.scope).toEqual({ id: 'proj1', type: 'project' })
+    expect(item.time).toEqual({ created: 1795000000000, updated: 1796000000000 })
+    // 内部字段不再外泄给客户端
+    expect(item.scopeID).toBeUndefined()
+    expect(item.lastActivityAt).toBeUndefined()
+  })
+
+  it('GET /api/agent/status → /global/session/status，跨项目一次拿全', async () => {
+    // 跨项目只能这一条：/event 是按 scope 的，别的项目的"跑完"事件到不了这里
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { ses_a: { type: 'busy', activity: { phase: 'running_tools' } } }),
+    )
+
+    const body = await (await fetch(`${proxy.origin}/api/agent/status`)).json()
+    expect(upstream.calls[0].url).toBe('/global/session/status')
+    expect(body.ses_a.type).toBe('busy')
   })
 
   it('新建会话接受合法档位（输入框里有选择器），title 等其余字段照常透传', async () => {
@@ -262,6 +326,24 @@ describe('Synergy 转发白名单', () => {
     expect(JSON.parse(call.body)).toEqual({ controlProfile: 'guarded' })
   })
 
+  it('PATCH 可以清未读角标，且仍不放行标题/标签/归档', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_abc?scopeID=proj1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        completionNotice: { unread: false },
+        title: '别改我',
+        tags: ['x'],
+        time: { archived: 1 },
+      }),
+    })
+    expect(JSON.parse(upstream.calls[0].body)).toEqual({
+      completionNotice: { unread: false },
+    })
+  })
+
   it('档位只认三个合法值，乱传直接 400 不落到上游', async () => {
     const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
 
@@ -271,6 +353,59 @@ describe('Synergy 转发白名单', () => {
       body: JSON.stringify({ controlProfile: 'god_mode' }),
     })
     expect(response.status).toBe(400)
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('inbox 列举 → /session/{id}/inbox', async () => {
+    // 会话忙时发出的消息进 inbox：用户要能看到它、并能选择"插到当前回合"或撤回
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, [
+        { id: 'inb_1', sessionID: 'ses_a', mode: 'steer', summary: { title: '等一下再看这个' } },
+      ]),
+    )
+
+    const body = await (
+      await fetch(`${proxy.origin}/api/agent/sessions/ses_a/inbox?scopeID=proj1`)
+    ).json()
+    expect(upstream.calls[0].url).toBe('/session/ses_a/inbox?scopeID=proj1')
+    expect(body[0].id).toBe('inb_1')
+  })
+
+  it('inbox 插入当前回合走 guide（这才是"等当前 turn 结束就插入"）', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { id: 'inb_1' }),
+    )
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_a/inbox/inb_1/guide?scopeID=proj1`, {
+      method: 'POST',
+    })
+    expect(upstream.calls[0].method).toBe('POST')
+    expect(upstream.calls[0].url).toBe('/session/ses_a/inbox/inb_1/guide?scopeID=proj1')
+  })
+
+  it('inbox 撤回走 DELETE /inbox/{itemID}', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200)
+      response.end()
+    })
+
+    await fetch(`${proxy.origin}/api/agent/sessions/ses_a/inbox/inb_1?scopeID=proj1`, {
+      method: 'DELETE',
+    })
+    expect(upstream.calls[0].method).toBe('DELETE')
+    expect(upstream.calls[0].url).toBe('/session/ses_a/inbox/inb_1?scopeID=proj1')
+  })
+
+  it('inbox 的 itemID 只接受安全字符，斜杠与点段拒绝', async () => {
+    const { upstream, proxy } = await wire((request, response) => json(response, 200, {}))
+
+    for (const id of ['..', 'a%2Fb']) {
+      const response = await fetch(
+        `${proxy.origin}/api/agent/sessions/ses_a/inbox/${id}/guide?scopeID=proj1`,
+        { method: 'POST' },
+      )
+      expect(response.status, id).toBe(404)
+    }
     expect(upstream.calls).toEqual([])
   })
 
