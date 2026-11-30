@@ -96,6 +96,11 @@ describe('排队消息进入界面', () => {
 
   it('忙时发送返回 queued，那条消息立刻出现在排队里（不用等下次轮询）', async () => {
     await useAgentStore.getState().openSession(SESSION, SCOPE)
+    // 上游对空闲会话也回 queued，但那条会立刻物化成正式消息；
+    // 只有真忙时才该垫排队行，所以这条用例必须先落到 busy（见 docs/risks/frontend-risks.md）
+    useAgentStore.setState({
+      session: { ...useAgentStore.getState().session!, status: 'busy' },
+    })
     apiMock.sendMessage.mockResolvedValue({ status: 'queued', item: item('inb_9', '排着的那句') })
 
     await useAgentStore.getState().send('排着的那句', [])
