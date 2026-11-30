@@ -14,7 +14,7 @@ import {
   IconSendOutline16,
   IconStopFill16,
 } from '../../components/base/icons.js'
-import { useAgentStore } from '../store.js'
+import { draftKeyOf, useAgentStore } from '../store.js'
 import { Picker } from './Picker.js'
 import { resolveAgentChoice } from '../parts.js'
 import { assetUrlToSrc } from '../attachments.js'
@@ -22,7 +22,6 @@ import styles from './Agent.module.css'
 
 export const AgentComposer = () => {
   const t = useTranslate()
-  const [text, setText] = useState('')
   const [pending, setPending] = useState(false)
   const sessionID = useAgentStore((state) => state.sessionID)
   const draft = useAgentStore((state) => state.draft)
@@ -39,11 +38,17 @@ export const AgentComposer = () => {
   const profiles = useAgentStore((state) => state.profiles)
   const currentProfile = useAgentStore((state) => state.currentProfile)
   const setProfile = useAgentStore((state) => state.setProfile)
-  const attachments = useAgentStore((state) => state.attachments)
+  const drafts = useAgentStore((state) => state.drafts)
+  const setDraftText = useAgentStore((state) => state.setDraftText)
   const attachmentsUploading = useAgentStore((state) => state.attachmentsUploading)
   const uploadFiles = useAgentStore((state) => state.uploadFiles)
   const removeAttachment = useAgentStore((state) => state.removeAttachment)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  // 草稿按会话取：切到别的会话时这里自然换成那一份，不会把文字带过去
+  const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
+  const text = draftKey === '' ? '' : drafts[draftKey]?.text ?? ''
+  const attachments = draftKey === '' ? [] : drafts[draftKey]?.attachments ?? []
 
   // 草稿态（点了新建但还没发消息）必须能输入，否则永远发不出第一条
   const disabled = sessionID === '' && !draft
@@ -54,8 +59,7 @@ export const AgentComposer = () => {
   const submit = async () => {
     if (disabled || !canSend || pending) return
     setPending(true)
-    const ok = await send(text, attachments)
-    if (ok) setText('')
+    await send(text, attachments)
     setPending(false)
   }
 
@@ -97,7 +101,7 @@ export const AgentComposer = () => {
         placeholder={t('agentPlaceholderChat')}
         value={text}
         disabled={disabled}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => setDraftText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault()
@@ -153,12 +157,19 @@ export const AgentComposer = () => {
           />
           <span className={styles.composerBarSpacer} />
         {status === 'busy' || status === 'retry' ? (
-          <Button variant="outlined" size="s" onClick={() => void stop()} aria-label={t('agentStop')}>
+          <Button
+            variant="outlined"
+            size="s"
+            className={styles.composerAction}
+            onClick={() => void stop()}
+            aria-label={t('agentStop')}
+          >
             <IconStopFill16 />
           </Button>
         ) : null}
         <Button
           size="s"
+          className={styles.composerAction}
           disabled={disabled || !canSend || pending}
           onClick={() => void submit()}
           aria-label={t('agentSending')}

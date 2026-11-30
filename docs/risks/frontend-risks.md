@@ -2,6 +2,35 @@
 
 新条目加在本节最上方。
 
+## 只靠 SSE 事件推状态，会漏掉"打开时已经发生"的那部分
+
+- 症状：会话里 `sleep 150` 明明在跑，输入框却只显示"发送"、没有"停止"；顶栏状态也停在空闲。
+- 根因：`session.status` 只由 SSE 的 `session.status` 事件驱动，而那条事件在会话**开跑那一刻**就发完了。
+  打开一个已经在跑的会话，永远等不到它，状态就一直停在初值 `idle`。
+  同类问题适用于所有"状态变化靠事件、初值靠猜"的地方：`session.status`、`question.asked` 的在场者、
+  任何 `xxx.updated` 事件。
+- 做法：**事件驱动 + 开页快照兜底**两条腿。打开会话时先从列表/状态表取一次当前态作初值，
+  事件只负责之后的增量。兜底时"表里没有该会话"不能当成"它是空闲"——可能是刚开跑还没写进去，
+  强行改成 idle 反而把停止按钮弄没；只有明确存在时才覆盖。
+
+## 上游 `queued` 有两种语义，测试不卡时机就会误判成 bug
+
+- 症状：端到端测试里"会话忙时发消息返回 `queued`"，但 `GET /session/{id}/inbox` 立刻是空数组，
+  消息却已经出现在历史里，看起来像"排队项丢了"。
+- 根因：`POST /session/{id}/input` 对**空闲**会话也返回 `status:"queued"`——它是先入队再唤醒，
+  队列项随即被物化成真正的消息；只有会话真正 `busy` 时，队列项才留在 inbox 里等人处理。
+  上游 `SessionManager.deliver` 里 `if (isRunning(session.id)) return item` 才是真正的分水岭。
+- 做法：测"排队"必须先确认状态表里该会话是 `busy`，再发消息；发完立刻查 inbox 才算数。
+  别用"接口返回了 queued"当作"它进了队列"的证据——返回值和队列状态是两件事。
+
+## 上游给用户消息写死的通用标题，直接展示等于没有信息
+
+- 症状：排队消息每一条都显示 "Queued by you"，用户看不出自己排的是哪句话。
+- 根因：synergy `packages/harness/src/session/inbox.ts` 里 `summary.title: "Queued by you"` 是常量，
+  真正的文字在 `summary.preview` / `detail.text` 里。展示层按"标题优先"取值就全变成同一句。
+- 做法：展示时识别这类通用/占位标题（`queued by you`、`queued`、`排队中`），有实质内容就回落到内容字段。
+  通用标题清单要跟着上游文案一起维护，不硬编码在组件里。
+
 ## jsdom 测试里改 useIsMobile 断点须文件级桩——模块顶层捕获的 matchMedia 用例内重定义无效
 
 - 症状：测试用 `Object.defineProperty(window, 'matchMedia', …)` 把 mobile 断点翻成 true，

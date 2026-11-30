@@ -48,7 +48,8 @@ beforeEach(() => {
   apiMock.listAgents.mockResolvedValue([])
   apiMock.listProfiles.mockResolvedValue([])
   apiMock.listModels.mockResolvedValue([])
-  apiMock.listRecent.mockResolvedValue([])
+  // listRecent 现在返回 {items, unreadCompletionCount}：recent 列表要带完成角标
+  apiMock.listRecent.mockResolvedValue({ items: [], unreadCompletionCount: 0 })
   apiMock.setSessionModel.mockResolvedValue({})
   apiMock.setSessionProfile.mockResolvedValue({})
 })

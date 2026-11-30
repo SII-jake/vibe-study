@@ -36,6 +36,51 @@ export type AgentSessionSummary = {
     revision?: number
     selected?: { model?: { providerID?: string; modelID?: string } }
   }
+  /**
+   * 「跑完了但还没看」：由上游在每轮正常结束时累加，打开会话时清掉。
+   * 只有 /global/recent 的条目带这个字段（/global/session 不带）。
+   */
+  completionNotice?: { unread?: boolean; unreadCount?: number; silent?: boolean }
+}
+
+/** 跨项目最近会话列表（/global/recent）：条目之外还有整表未读总数。 */
+export type AgentRecentResult = {
+  items: AgentSessionSummary[]
+  unreadCompletionCount: number
+}
+
+/**
+ * 会话运行状态（/global/session/status）。
+ *
+ * 只回非空闲的会话，所以「键不存在」就等于空闲——不需要额外的 idle 形态。
+ */
+export type AgentSessionStatus =
+  | { type: 'idle' }
+  | { type: 'busy'; description?: string; activity?: { phase?: string; tool?: { id?: string; count?: number } } }
+  | { type: 'retry'; phase?: string; attempt?: number; message?: string }
+  | { type: 'paused'; reason?: string; description?: string; since?: number }
+
+/** 会话 id → 状态；缺失即空闲。 */
+export type AgentSessionStatusMap = Record<string, AgentSessionStatus>
+
+/**
+ * 排队中的消息（/session/{id}/inbox 的一项）。
+ *
+ * 会话忙的时候发出去的消息不会立刻变成消息，而是先进这里排队。
+ * `mode` 决定它怎么进：task 排成新任务、steer/context 是往当前回合里插。
+ */
+export type AgentInboxItem = {
+  id: string
+  sessionID: string
+  mode?: 'task' | 'steer' | 'context'
+  /** 只有失败时才出现；失败的项会一直留在队列里等人处理 */
+  status?: 'failed'
+  failReason?: string
+  /** 能直接显示的标题与预览，缺了要回落到 detail */
+  summary?: { title?: string; preview?: string }
+  detail?: { text?: string; attachments?: string[] }
+  source?: { type?: string; label?: string }
+  time?: { created?: number; updated?: number }
 }
 
 // ---------- Part：消息内容的联合 ----------

@@ -6,7 +6,10 @@
  */
 import type { AgentAsset, MessagePartInput } from './attachments.js'
 import type {
+  AgentInboxItem,
   AgentProject,
+  AgentRecentResult,
+  AgentSessionStatusMap,
   AgentSessionSummary,
   PermissionRequest,
   QuestionRequest,
@@ -33,13 +36,35 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const listProjects = (): Promise<AgentProject[]> =>
   requestJson<AgentProject[]>('/api/agent/projects')
 
-/** 跨项目最近会话，条数由服务端夹取上限。 */
-export const listRecent = async (limit = 10): Promise<AgentSessionSummary[]> => {
-  const body = await requestJson<{ data?: AgentSessionSummary[] }>(
-    `/api/agent/recent?limit=${limit}`,
-  )
-  return body.data ?? []
+/**
+ * 跨项目最近会话，条数由服务端夹取上限。
+ *
+ * 走 /global/recent（不是 /global/session）：只有它每条带 completionNotice，
+ * 侧栏才能标出"哪个会话跑完了"。
+ */
+export const listRecent = async (limit = 10): Promise<AgentRecentResult> => {
+  const body = await requestJson<Partial<AgentRecentResult>>(`/api/agent/recent?limit=${limit}`)
+  return { items: body.items ?? [], unreadCompletionCount: body.unreadCompletionCount ?? 0 }
 }
+
+/**
+ * 跨项目会话状态表。
+ *
+ * 返回的是 Record，不是数组；缺失键即空闲。
+ */
+export const listSessionStatus = (): Promise<AgentSessionStatusMap> =>
+  requestJson<AgentSessionStatusMap>('/api/agent/status')
+
+/** 清掉某个会话的「跑完了」未读角标（打开会话时的自然动作）。 */
+export const clearCompletionNotice = (sessionID: string, scopeID: string): Promise<void> =>
+  requestJson<void>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ completionNotice: { unread: false } }),
+    },
+  )
 
 /** 某项目下的会话列表。 */
 export const listSessions = async (scopeID: string): Promise<AgentSessionSummary[]> => {
@@ -92,13 +117,13 @@ export const listMessages = (
     `/api/agent/sessions/${encodeURIComponent(sessionID)}/messages?scopeID=${encodeURIComponent(scopeID)}&limit=${limit}`,
   )
 
-/** 发消息：走 /input，立即返回 started 或 queued。 */
+/** 发消息：走 /input，立即返回 started 或 queued（queued 时带排队项）。 */
 export const sendMessage = (
   sessionID: string,
   scopeID: string,
   parts: MessagePartInput[],
   agent?: string,
-): Promise<{ status: string; messageID?: string }> =>
+): Promise<{ status: string; messageID?: string; item?: AgentInboxItem }> =>
   requestJson(`/api/agent/sessions/${encodeURIComponent(sessionID)}/messages?scopeID=${encodeURIComponent(scopeID)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -206,6 +231,34 @@ export const setSessionProfile = (
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ controlProfile }),
     },
+  )
+
+/** 排队中的消息清单：会话忙时发出去的那些。 */
+export const listInbox = (sessionID: string, scopeID: string): Promise<AgentInboxItem[]> =>
+  requestJson<AgentInboxItem[]>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/inbox?scopeID=${encodeURIComponent(scopeID)}`,
+  )
+
+/**
+ * 把排队项插到当前回合的下一次模型请求之前。
+ *
+ * 这就是「等当前 turn 结束就插入」：不打断正在跑的，也不等它整个跑完。
+ */
+export const guideInboxItem = (
+  sessionID: string,
+  itemID: string,
+  scopeID: string,
+): Promise<AgentInboxItem> =>
+  requestJson<AgentInboxItem>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/inbox/${encodeURIComponent(itemID)}/guide?scopeID=${encodeURIComponent(scopeID)}`,
+    { method: 'POST' },
+  )
+
+/** 撤回一条还没送出的排队消息。 */
+export const removeInboxItem = (sessionID: string, itemID: string, scopeID: string): Promise<void> =>
+  requestJson<void>(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/inbox/${encodeURIComponent(itemID)}?scopeID=${encodeURIComponent(scopeID)}`,
+    { method: 'DELETE' },
   )
 
 /** 待处理提问清单：重连时的权威兜底，不依赖事件补发。 */
