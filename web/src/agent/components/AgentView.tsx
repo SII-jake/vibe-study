@@ -200,7 +200,12 @@ export const AgentView = () => {
             }}
           >
             <FileLinkContext.Provider value={openFile}>
-            <div className={styles.column}>
+            {/* 空态（选项目 / 空提示）时给正文列撑满高度，内容才落在屏幕中部 */}
+            <div
+              className={`${styles.column} ${
+                session === null || session.order.length === 0 ? styles.columnFill : ''
+              }`}
+            >
             {/* 草稿态 session 是空状态而不是 null，光判 null 会让正文一片空白；
                 没有任何 part 时同样按空态渲染 */}
             {session === null || session.order.length === 0 ? (
