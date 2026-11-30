@@ -794,7 +794,9 @@
   bottom: 0;
   z-index: 10;
   display: flex;
-  justify-content: center;
+  /* 纵向堆叠：新对话的项目行在卡片上方，不与之左右并排（用户 2026-11-30） */
+  flex-direction: column;
+  align-items: center;
   box-sizing: border-box;
   padding: 0 0 16px;
   background: linear-gradient(
@@ -1146,10 +1148,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(var(--message-list-max-width), 100%);
-  margin: 0 auto 8px;
-  padding: 0 2px;
+  /* 与输入框卡片同宽同左缘：它是卡片的"上一行"，不是卡片外的一块独立控件 */
   box-sizing: border-box;
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
+  margin: 0 0 8px;
+  padding: 0 2px;
 }
 
 .composerProjectLabel {
@@ -1161,4 +1165,13 @@
 .composerProjectRow .pickerTrigger {
   flex: 0 1 auto;
   max-width: 220px;
+}
+
+/* 手机端：项目行跟着输入框卡片一起放宽（.composer 在窄屏是 100% - 24px），
+   两者左缘必须对齐，否则项目行又变成卡片外的一块。
+   这条必须排在基础 .composerProjectRow 之后，否则同特异性下被基础规则覆盖。 */
+@media not all and (min-width: 768px) {
+  .composerProjectRow {
+    max-width: calc(100% - 24px);
+  }
 }
