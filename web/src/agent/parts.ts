@@ -7,6 +7,7 @@
  */
 import type {
   AgentEvent,
+  AgentInboxItem,
   AgentPart,
   AgentToolState,
   PermissionRequest,
@@ -40,6 +41,12 @@ export type AgentSessionState = {
   permissions: Record<string, PermissionRequest>
   /** 会话级错误（session.error），重连清空。 */
   error: string | null
+  /**
+   * 排队中的消息：会话忙时发出的那些。
+   *
+   * 不显示出来的话，用户会以为消息丢了——它其实一直在队列里等当前回合结束。
+   */
+  inbox: AgentInboxItem[]
 }
 
 export function createAgentSessionState(sessionID: string): AgentSessionState {
@@ -53,6 +60,7 @@ export function createAgentSessionState(sessionID: string): AgentSessionState {
     questions: {},
     permissions: {},
     error: null,
+    inbox: [],
   }
 }
 
@@ -104,6 +112,12 @@ export function applyAgentEvent(state: AgentSessionState, event: AgentEvent): Ag
       const type = asString(status.type)
       if (type !== 'idle' && type !== 'busy' && type !== 'retry' && type !== 'paused') return state
       return { ...state, status: type }
+    }
+    case 'session.inbox.updated': {
+      if (asString(properties.sessionID) !== state.sessionID) return state
+      const raw = properties.items
+      if (!Array.isArray(raw)) return state
+      return { ...state, inbox: raw as AgentInboxItem[] }
     }
     case 'session.error': {
       if (asString(properties.sessionID) !== state.sessionID) return state

@@ -81,17 +81,56 @@ const ROUTES = [
   },
   {
     method: 'GET',
+    /**
+     * 跨项目「最近」。
+     *
+     * 必须走 /global/recent 而不是 /global/session：后者每条只有
+     * id/title/scope/time/lastExchange，没有 completionNotice，侧栏也就没法标出
+     * "哪个会话已经跑完了"——那正是要解决的问题。前者每条带 completionNotice
+     * 与整个列表的 unreadCompletionCount。
+     *
+     * parentOnly=true 固定带上：否则 Cortex/被委派的子会话会混进"最近"。
+     */
     match: (parts) => (parts.length === 1 && parts[0] === 'recent' ? {} : null),
     rewrite: (_m, { query }) => {
       const limit = Math.min(Math.max(Number(query.get('limit') ?? 10) || 10, 1), 50)
-      const params = new URLSearchParams({
-        sortBy: 'updated',
-        sortDir: 'desc',
-        archived: 'exclude',
-        limit: String(limit),
-      })
-      return { path: '/global/session', query: params.toString() }
+      const params = new URLSearchParams({ parentOnly: 'true', limit: String(limit) })
+      return { path: '/global/recent', query: params.toString() }
     },
+    /**
+     * 字段归一。/global/recent 给的是扁平的 scopeID / updatedAt / lastActivityAt，
+     * 而 /session 的条目是嵌套的 scope / time。前端不该为两个列表写两套读法，
+     * 这里一次换成本视图统一的形状，顺便不再把内部字段漏给客户端。
+     */
+    transformResponse: (payload) => {
+      const items = Array.isArray(payload?.items) ? payload.items : []
+      return {
+        items: items.map((item) => ({
+          id: item?.id,
+          title: typeof item?.title === 'string' ? item.title : '',
+          scope:
+            typeof item?.scopeID === 'string'
+              ? { id: item.scopeID, ...(typeof item.scopeType === 'string' ? { type: item.scopeType } : {}) }
+              : undefined,
+          time: { created: item?.createdAt, updated: item?.updatedAt ?? item?.lastActivityAt },
+          ...(item?.completionNotice ? { completionNotice: item.completionNotice } : {}),
+        })),
+        unreadCompletionCount:
+          typeof payload?.unreadCompletionCount === 'number' ? payload.unreadCompletionCount : 0,
+      }
+    },
+  },
+  {
+    method: 'GET',
+    /**
+     * 跨项目会话状态表。
+     *
+     * 只回非空闲的会话（实测量级 278 字节），所以"从表里消失"本身就是
+     * "这一轮跑完了"的信号。跨项目只能靠它：/event 是按 scope 的，
+     * 别的项目里跑完的事件到不了当前订阅。
+     */
+    match: (parts) => (parts.length === 1 && parts[0] === 'status' ? {} : null),
+    rewrite: () => ({ path: '/global/session/status', query: '' }),
   },
   {
     method: 'GET',
@@ -147,15 +186,31 @@ const ROUTES = [
       query: queryOf(query, SCOPE_KEYS),
     }),
     /**
-     * 改会话档位。PATCH 同一个端点还能改标题、标签、归档、模型覆盖，
-     * 这里只放档位一个字段——本视图没有那些操作，放开等于给客户端多开权限面。
+     * 改会话档位，以及清未读角标。
+     *
+     * PATCH 同一个端点还能改标题、标签、归档、模型覆盖，这里只放这两个字段——
+     * 本视图没有那些操作，放开等于给客户端多开权限面。
+     *
+     * completionNotice 只认 unread:false 一个方向：清角标是打开会话时的自然动作，
+     * 而让客户端把未读数调大没有任何用途，只可能是误用。
      */
     transformBody: (body) => {
-      const requested = body && typeof body.controlProfile === 'string' ? body.controlProfile : ''
-      if (!CONTROL_PROFILES.includes(requested)) {
-        return { invalid: `controlProfile 只能是 ${CONTROL_PROFILES.join(' / ')}` }
+      const out = {}
+      if (body && typeof body === 'object' && 'controlProfile' in body) {
+        const requested = typeof body.controlProfile === 'string' ? body.controlProfile : ''
+        if (!CONTROL_PROFILES.includes(requested)) {
+          return { invalid: `controlProfile 只能是 ${CONTROL_PROFILES.join(' / ')}` }
+        }
+        out.controlProfile = requested
       }
-      return { controlProfile: requested }
+      if (body && typeof body === 'object' && body.completionNotice !== undefined) {
+        if (body.completionNotice?.unread !== false) {
+          return { invalid: 'completionNotice 只支持 unread: false' }
+        }
+        out.completionNotice = { unread: false }
+      }
+      if (Object.keys(out).length === 0) return { invalid: '没有可改的字段' }
+      return out
     },
   },
   {
@@ -201,6 +256,47 @@ const ROUTES = [
         : null,
     rewrite: ({ sessionID }, { query }) => ({
       path: `/session/${sessionID}/abort`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
+    method: 'GET',
+    /**
+     * 会话的收件箱：忙的时候发出去的消息先进这里排队。
+     *
+     * 不列出来，用户就不知道"我刚发的那条去哪了"——它会一直排队到当前回合结束，
+     * 界面上却毫无痕迹。
+     */
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'inbox' ? { sessionID: parts[1] } : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/inbox`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
+    method: 'POST',
+    /**
+     * 把排队项插到当前回合的下一次模型请求之前。
+     *
+     * 这就是用户说的"等当前 turn 结束就插入"：不打断正在跑的，但也不等它整个跑完。
+     */
+    match: (parts) =>
+      parts.length === 5 && parts[0] === 'sessions' && parts[2] === 'inbox' && parts[4] === 'guide'
+        ? { sessionID: parts[1], itemID: parts[3] }
+        : null,
+    rewrite: ({ sessionID, itemID }, { query }) => ({
+      path: `/session/${sessionID}/inbox/${itemID}/guide`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
+    method: 'DELETE',
+    /** 撤回一条还没送出的排队消息。 */
+    match: (parts) =>
+      parts.length === 4 && parts[0] === 'sessions' && parts[2] === 'inbox' ? { sessionID: parts[1], itemID: parts[3] } : null,
+    rewrite: ({ sessionID, itemID }, { query }) => ({
+      path: `/session/${sessionID}/inbox/${itemID}`,
       query: queryOf(query, SCOPE_KEYS),
     }),
   },

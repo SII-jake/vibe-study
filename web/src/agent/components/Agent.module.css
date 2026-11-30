@@ -196,6 +196,99 @@
   text-overflow: ellipsis;
 }
 
+/* ---------- 会话行状态标记 ---------- */
+
+/*
+ * 行是纵向 flex（标题一行、元信息一行），标记要贴在标题左侧而不是独占一行，
+ * 所以给标题行加一个横向容器：标记 + 标题。空闲时不渲染标记，标题独占整行。
+ */
+.rowTitleLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rowTitleLine .rowTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 在跑：跳动的圆点。用动画而不是静态点，才能一眼看出"还在动" */
+.activityMark {
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.activityRunning {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary);
+  animation: activityPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes activityPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+
+/* 停住：一个实心横杠，与"在跑"的圆点形状上就能区分（不靠颜色） */
+.activityPaused {
+  width: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--dsw-alias-label-secondary);
+}
+
+/* 跑完了：未读角标 */
+.activityDone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 「最近」标题旁的未读总数 */
+.sectionBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-bg-base);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+/* 尊重系统的减少动效偏好：不要让点一直跳 */
+@media (prefers-reduced-motion: reduce) {
+  .activityRunning {
+    animation: none;
+  }
+}
+
 .rowMeta {
   margin-top: 2px;
   overflow: hidden;
@@ -605,12 +698,41 @@
 
 /* ---------- 输入框 ---------- */
 
+/*
+ * 底栏里的两个选择器平分剩余宽度。
+ *
+ * 光靠 flex-wrap: wrap 只会把按钮挤到第二行——不溢出但底栏变高、看着像坏了。
+ * 让选择器可 grow/shrink（flex: 1 1 0 + min-width: 0），单行就能放下：
+ * 文字超长时各自省略，而不是一起往外顶。
+ */
+.composerFoot .pickerTrigger {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .composerBarSpacer {
-  flex: 1;
+  flex: 0 1 auto;
+  /* 选择器已经会 grow，spacer 不再需要抢空间；留 1px 防止两者贴合 */
+  min-width: 1px;
+}
+
+/*
+ * 发送/停止按钮：窄屏只留图标，不要 Button 默认的 min-width（72/58px）撑宽。
+ * 用后代选择器提高特异性压过 .button/.s，比 !important 好维护。
+ */
+.composerFoot .composerAction {
+  flex-shrink: 0;
+  min-width: 0;
+  width: var(--ds-control-height-xs);
+  height: var(--ds-control-height-xs);
+  padding: 0;
+  border-radius: 50%;
 }
 
 .pickerTrigger {
-  flex-shrink: 0;
+  /* 允许收缩：底栏一行里还有回形针和两个按钮，写死 flex-shrink:0 必然溢出 */
+  flex-shrink: 1;
+  min-width: 0;
   max-width: 160px;
   height: var(--ds-control-height-xs);
   padding: 0 10px;
@@ -834,6 +956,8 @@
 .composerFoot {
   display: flex;
   align-items: center;
+  /* 窄屏放不下时必须换行，不能把发送按钮挤出屏幕右缘（390px 真机曾复现） */
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
 }
@@ -903,4 +1027,85 @@
 .queued {
   font-size: 11px;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* ---------- 排队中的消息 ---------- */
+
+/*
+ * 贴在正文末尾、输入框上方：它属于"还没发生的事"，不能混进已完成的对话流里。
+ * 每条一行，右侧两个动作（插入当前回合 / 撤回）。
+ */
+.inbox {
+  box-sizing: border-box;
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
+  max-width: calc(100% - 40px);
+  margin: 8px auto 0;
+  padding: 8px 10px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 12px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.inboxLabel {
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.inboxRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.inboxText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.inboxFailed {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-state-error-primary, #cf222e);
+}
+
+.inboxAction {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inboxAction:hover {
+  color: var(--dsw-alias-label-primary);
+}
+
+.inboxDismiss {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.inboxDismiss:hover {
+  color: var(--dsw-alias-label-primary);
 }

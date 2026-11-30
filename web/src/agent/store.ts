@@ -12,7 +12,19 @@ import { applyAgentEvent, createAgentSessionState, type AgentSessionState } from
 import type { AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
 import { resolveAgentChoice } from './parts.js'
 import { buildMessageParts, type DraftAttachment } from './attachments.js'
-import type { AgentProject, AgentSessionSummary } from './types.js'
+import type { AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
+
+/** 一个会话的草稿：还没发出去的文字与附件。 */
+export type AgentDraft = { text: string; attachments: DraftAttachment[] }
+
+/**
+ * 草稿归属的键。
+ *
+ * 已有会话用 sessionID；还没落地的「新建」草稿用 `draft:<scopeID>`——
+ * 那时上游还没有 id，不能拿空串当键，否则所有新建会话共用一份草稿。
+ */
+export const draftKeyOf = (state: { sessionID: string; draft: boolean; scopeID: string }) =>
+  state.sessionID !== '' ? state.sessionID : state.draft ? `draft:${state.scopeID}` : ''
 
 /** 导航记忆：只记 id，不存消息。 */
 const LAST_SCOPE_KEY = 'agent:last-scope'
@@ -36,6 +48,14 @@ export type AgentState = {
   /** 跨项目最近会话 */
   recent: AgentSessionSummary[]
   recentLoading: boolean
+  /** 最近列表的未读完成总数（/global/recent 的 unreadCompletionCount） */
+  recentUnread: number
+  /**
+   * 会话运行状态表：键存在即在跑/重试/暂停，缺失即空闲。
+   *
+   * 跨项目只能靠它——/event 是按 scope 的，别的项目跑完的事件到不了当前订阅。
+   */
+  sessionStatus: AgentSessionStatusMap
 
   /** 当前选中项目下的会话 */
   sessions: AgentSessionSummary[]
@@ -85,19 +105,32 @@ export type AgentState = {
   loadProfiles: () => Promise<void>
   setProfile: (profileID: string) => Promise<boolean>
   loadRecent: () => Promise<void>
+  /** 拉一次跨项目状态表；失败保留旧值，避免侧栏闪成"全空闲" */
+  loadStatus: () => Promise<void>
   openScope: (scopeID: string) => Promise<void>
   openSession: (sessionID: string, scopeID: string) => Promise<void>
   newSession: (scopeID: string) => Promise<string | null>
-  /** 上传附件：成功后进草稿列表，随下一条消息发出 */
+  /**
+   * 每个会话各自的草稿（文字 + 附件），键见 draftKeyOf。
+   *
+   * 原先文字是输入框组件里的 useState，切会话就跟着走。用户要求"每个会话
+   * 准备不同的文字"，所以草稿归 store 管、按会话键存，切回来还在、互不串。
+   */
+  drafts: Record<string, AgentDraft>
+  draftTextFor: (key: string) => string
+  setDraftText: (text: string) => void
+  /** 上传附件：成功后进当前会话的草稿，随下一条消息发出 */
   uploadFiles: (files: File[]) => Promise<void>
-  /** 已选待发送的附件 */
-  attachments: DraftAttachment[]
   attachmentsUploading: boolean
   removeAttachment: (index: number) => void
   /** 上传失败时按描述重试 */
   closeSession: () => void
   send: (text: string, attachments?: DraftAttachment[]) => Promise<boolean>
   stop: () => Promise<void>
+  /** 把排队项插到当前回合的下一次模型请求之前 */
+  guideInbox: (itemID: string) => Promise<boolean>
+  /** 撤回一条还没送出的排队消息 */
+  removeInbox: (itemID: string) => Promise<boolean>
   reset: () => void
 }
 
@@ -115,6 +148,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   projectsError: null,
   recent: [],
   recentLoading: false,
+  recentUnread: 0,
+  sessionStatus: {},
   sessions: [],
   sessionsLoading: false,
   scopeID: '',
@@ -128,7 +163,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   agents: [],
   agentsLoading: false,
   currentAgent: '',
-  attachments: [],
+  drafts: {},
   attachmentsUploading: false,
   profiles: [],
   currentProfile: '',
@@ -151,10 +186,40 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   loadRecent: async () => {
     set({ recentLoading: true })
     try {
-      const recent = await api.listRecent(10)
-      set({ recent, recentLoading: false })
+      const { items, unreadCompletionCount } = await api.listRecent(10)
+      set({ recent: items, recentUnread: unreadCompletionCount, recentLoading: false })
     } catch {
       set({ recentLoading: false })
+    }
+  },
+
+  loadStatus: async () => {
+    const before = get().sessionStatus
+    try {
+      const sessionStatus = await api.listSessionStatus()
+      set({ sessionStatus })
+      /**
+       * 把状态表同步进当前会话。
+       *
+       * `session.status` 平时只由 SSE 的 session.status 事件驱动，而那条事件在会话
+       * 开跑那一刻就发完了。打开一个已经在跑的会话永远等不到它，停止按钮因此不出现
+       * （真机复现：会话里 sleep 150 在跑，输入框却只有"发送"）。
+       *
+       * 只在表里**有**这条会话时才覆盖：表里没有可能是刚开跑还没写进去，
+       * 这时强行改成 idle 会误判成结束，反而把停止按钮弄没。结束交给 SSE。
+       */
+      const { session } = get()
+      const entry = session ? sessionStatus[session.sessionID] : undefined
+      if (session && entry) {
+        const type = entry.type
+        if (type !== session.status) set({ session: { ...session, status: type } })
+      }
+      // 有会话从表里消失 = 它这一轮跑完了：这时才去刷 recent 拿角标。
+      // 每轮都刷是白花的流量，而"跨项目跑完"没有事件可订阅（/event 按 scope）。
+      const finished = Object.keys(before).some((id) => sessionStatus[id] === undefined)
+      if (finished) void get().loadRecent()
+    } catch {
+      // 轮询失败不动已有状态：宁可显示上一次的"在跑"，也不要闪成空闲
     }
   },
 
@@ -197,7 +262,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // 于是从「最近」直接进会话的人永远拿不到清单，选择器一直是禁用的。
     set({ agentsLoading: true })
     try {
-      const agents = await api.listAgents(scopeID)
+      const payload = await api.listAgents(scopeID)
+      // 必须挡非数组：上游异常/代理出错时可能回 null 或对象，
+      // 直接 set 会把 agents 写成 undefined，之后任何 agents.length 都会崩。
+      const agents = Array.isArray(payload) ? payload : []
       // 不回落清单首项：拿 pico 顶替会让历史会话（跑的是 atlas）显示成 pico，
       // 下一条消息随之悄悄换人。没选过就留空，由 resolveAgentChoice 跟历史、
       // 或最终交给上游自己的默认。
@@ -270,18 +338,49 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       state.sessions.find((item) => item.id === sessionID) ??
       state.recent.find((item) => item.id === sessionID)
     const selected = summary?.modelSelection?.selected?.model
+    /**
+     * 打开时就带上已知的运行状态。
+     *
+     * session.status 只由 SSE 的 session.status 事件推动，而那条事件在会话开跑那一刻
+     * 就发完了。打开一个已经在跑的会话永远等不到它，停止按钮因此不出现
+     * （真机复现：会话里 sleep 150 在跑，输入框却只有"发送"）。
+     * 状态表是另一份权威数据，这里先用它兜底，之后的轮询与 SSE 再校正。
+     */
+    const knownStatus = state.sessionStatus[sessionID]?.type
     set({
       sessionID,
       scopeID,
       draft: false,
       error: null,
       connectivity: 'unknown',
-      session: createAgentSessionState(sessionID),
+      session: {
+        ...createAgentSessionState(sessionID),
+        ...(knownStatus ? { status: knownStatus } : {}),
+      },
       currentModel:
         selected?.providerID && selected?.modelID
           ? { providerID: selected.providerID, modelID: selected.modelID }
           : null,
     })
+
+    // 打开即视为已读：角标的意义是"还没看的完成"，点进来了就该消失。
+    // 失败不影响打开——清角标只是附带动作，不该挡着看内容。
+    const unread = summary?.completionNotice?.unreadCount ?? 0
+    if (summary?.completionNotice?.unread === true || unread > 0) {
+      void api
+        .clearCompletionNotice(sessionID, scopeID)
+        .then(() => {
+          set({
+            recent: get().recent.map((item) =>
+              item.id === sessionID
+                ? { ...item, completionNotice: { unread: false, unreadCount: 0 } }
+                : item,
+            ),
+            recentUnread: Math.max(0, get().recentUnread - unread),
+          })
+        })
+        .catch(() => {})
+    }
 
     // 订阅在前、拉快照在后：订阅建立期间到达的事件先落地，快照再补齐历史，
     // 避免"先拉后订"之间产生的空窗丢事件。
@@ -338,18 +437,43 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       })
   },
 
+  draftTextFor: (key) => get().drafts[key]?.text ?? '',
+
+  setDraftText: (text) => {
+    const state = get()
+    const key = draftKeyOf(state)
+    if (key === '') return
+    // 空白不占位：否则"清空输入框"会在 drafts 里留一条空记录，
+    // 切回来时看不出区别，却让 isDirty 之类的判断变复杂
+    const next = { ...state.drafts }
+    const trimmed = text.trim()
+    if (trimmed === '') {
+      const attachments = state.drafts[key]?.attachments ?? []
+      if (attachments.length === 0) delete next[key]
+      else next[key] = { text: '', attachments }
+    } else {
+      next[key] = { text, attachments: state.drafts[key]?.attachments ?? [] }
+    }
+    set({ drafts: next })
+  },
+
   uploadFiles: async (files) => {
     if (files.length === 0) return
     const { scopeID } = get()
+    const key = draftKeyOf(get())
     set({ attachmentsUploading: true })
     try {
       const uploaded = await Promise.all(
         files.map(async (file) => ({ asset: await api.uploadAsset(scopeID, file), filename: file.name })),
       )
-      set({
-        attachments: [...get().attachments, ...uploaded],
-        attachmentsUploading: false,
-      })
+      // 上传期间可能已切走：按当时的键写入，别把附件挂到另一个会话上
+      const drafts = { ...get().drafts }
+      const current = drafts[key]
+      drafts[key] = {
+        text: current?.text ?? '',
+        attachments: [...(current?.attachments ?? []), ...uploaded],
+      }
+      set({ drafts, attachmentsUploading: false })
     } catch (cause) {
       set({
         attachmentsUploading: false,
@@ -358,8 +482,17 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
   },
 
-  removeAttachment: (index) =>
-    set({ attachments: get().attachments.filter((_, i) => i !== index) }),
+  removeAttachment: (index) => {
+    const state = get()
+    const key = draftKeyOf(state)
+    const current = state.drafts[key]
+    if (!current) return
+    const attachments = current.attachments.filter((_, i) => i !== index)
+    const drafts = { ...state.drafts }
+    if (current.text.trim() === '' && attachments.length === 0) delete drafts[key]
+    else drafts[key] = { text: current.text, attachments }
+    set({ drafts })
+  },
 
   closeSession: () => {
     // 关掉当前会话（含草稿）：草稿不能跟着跨项目，否则切换后仍停在"可发首条"的状态
@@ -384,8 +517,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       connectivity: 'unknown',
       // 空状态让正文区正常渲染"空提示"，而不是冻住上一次的内容
       session: createAgentSessionState(''),
-      // 待发附件属于上一条草稿，切走就清，别串到新会话
-      attachments: [],
+      // 草稿按会话分开存在 drafts 里，这里不需要清——切回旧会话时它还在
     })
     return Promise.resolve(null)
   },
@@ -395,6 +527,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     if (text.trim() === '' && attachments.length === 0) return false
     const before = get()
     if (before.sessionID === '' && !before.draft) return false
+    // 草稿键要在建会话之前取：草稿态用的是 `draft:<scopeID>`，
+    // 会话建好后键会变成 sessionID，那时再取就清不掉原来那条草稿了。
+    const draftKey = draftKeyOf(before)
 
     let sessionID = before.sessionID
     if (before.draft) {
@@ -431,9 +566,55 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const parts = buildMessageParts(text, attachments)
     if (parts.length === 0) return false
     try {
-      await api.sendMessage(sessionID, after.scopeID, parts, agent || undefined)
-      // 发出去了才清附件：失败时留着，用户不用重新选一遍文件
-      set({ attachments: [] })
+      const result = await api.sendMessage(sessionID, after.scopeID, parts, agent || undefined)
+      // 忙的时候这条消息不会立刻变成消息，而是进队列排队（status: 'queued'）。
+      // 立刻把它塞进本地队列，用户不用等下一帧事件就能看到"我刚发的排在这了"。
+      if (result?.status === 'queued' && result.item) {
+        const current = get().session
+        if (current?.sessionID === sessionID) {
+          set({ session: { ...current, inbox: [...current.inbox, result.item] } })
+        }
+      }
+      // 发出去了才清这条会话的草稿：失败时留着，用户不用重打一遍；
+      // 也只清这一条——别的会话的草稿不受影响。
+      const drafts = { ...get().drafts }
+      delete drafts[draftKey]
+      set({ drafts })
+      return true
+    } catch (cause) {
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
+      return false
+    }
+  },
+
+  guideInbox: async (itemID) => {
+    const { sessionID, scopeID, draft } = get()
+    if (sessionID === '' || draft) return false
+    try {
+      await api.guideInboxItem(sessionID, itemID, scopeID)
+      // 成功后从本地队列去掉即可：上游会接着发 session.inbox.updated，
+      // 但界面上要立刻有反馈，不能等下一帧事件
+      const current = get().session
+      if (current?.sessionID === sessionID) {
+        set({ session: { ...current, inbox: current.inbox.filter((item) => item.id !== itemID) } })
+      }
+      return true
+    } catch (cause) {
+      // 失败必须留队列并报错：假装成功会让用户以为消息进去了
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
+      return false
+    }
+  },
+
+  removeInbox: async (itemID) => {
+    const { sessionID, scopeID, draft } = get()
+    if (sessionID === '' || draft) return false
+    try {
+      await api.removeInboxItem(sessionID, itemID, scopeID)
+      const current = get().session
+      if (current?.sessionID === sessionID) {
+        set({ session: { ...current, inbox: current.inbox.filter((item) => item.id !== itemID) } })
+      }
       return true
     } catch (cause) {
       set({ error: cause instanceof Error ? cause.message : String(cause) })
@@ -461,7 +642,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       workspace: null,
       agents: [],
       currentAgent: '',
-      attachments: [],
+      drafts: {},
       attachmentsUploading: false,
       profiles: [],
       currentProfile: '',
@@ -471,6 +652,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       session: null,
       error: null,
       connectivity: 'unknown',
+      sessionStatus: {},
+      recentUnread: 0,
     })
   },
 }))
@@ -482,10 +665,11 @@ export const useAgentStore = create<AgentState>((set, get) => ({
  * 提问与权限有独立的列举端点，这才是它们的权威来源。
  */
 async function refreshSnapshot(sessionID: string, scopeID: string, token: number) {
-  const [messages, questions, permissions] = await Promise.allSettled([
+  const [messages, questions, permissions, inbox] = await Promise.allSettled([
     api.listMessages(sessionID, scopeID),
     api.listQuestions(scopeID),
     api.listPermissions(scopeID, sessionID),
+    api.listInbox(sessionID, scopeID),
   ])
   if (token !== generation) return
 
@@ -522,6 +706,11 @@ async function refreshSnapshot(sessionID: string, scopeID: string, token: number
       if (request?.sessionID === sessionID && request.id) pending[request.id] = request
     }
     next = { ...next, permissions: pending }
+  }
+
+  if (inbox.status === 'fulfilled' && Array.isArray(inbox.value)) {
+    // 队列是权威的：以服务端这份为准，而不是把本地猜的合并进来
+    next = { ...next, inbox: inbox.value }
   }
 
   if (next !== state) useAgentStore.setState({ session: next })

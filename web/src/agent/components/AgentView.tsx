@@ -12,6 +12,7 @@ import { useIsMobile } from '../../app/viewport.js'
 import * as api from '../api.js'
 import { initAgent, useAgentStore } from '../store.js'
 import { AgentComposer } from './AgentComposer.js'
+import { AgentInbox } from './AgentInbox.js'
 import { AgentSider } from './AgentSider.js'
 import { ModelPicker } from './ModelPicker.js'
 import { PermissionCard, QuestionCard } from './Cards.js'
@@ -42,6 +43,7 @@ export const AgentView = () => {
   const reset = useAgentStore((state) => state.reset)
   const closeSession = useAgentStore((state) => state.closeSession)
   const workspace = useAgentStore((state) => state.workspace)
+  const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
 
   /**
@@ -96,6 +98,17 @@ export const AgentView = () => {
     // 离开实验区时断开事件流，避免后台常驻一条 SSE
     return () => reset()
   }, [reset])
+
+  /**
+   * 跨项目的"在跑/跑完"只能靠轮询：/event 是按 scope 的，别的项目里跑完的
+   * 事件到不了当前订阅。状态表只回非空闲会话（实测 278 字节），3 秒一次
+   * 的代价远小于"一个个点开看哪个跑完了"。
+   */
+  useEffect(() => {
+    void loadStatus()
+    const timer = window.setInterval(() => void loadStatus(), 3000)
+    return () => window.clearInterval(timer)
+  }, [loadStatus])
 
   const title = sessions.find((item) => item.id === sessionID)?.title ?? ''
   const questions = session ? Object.values(session.questions) : []
@@ -233,6 +246,8 @@ export const AgentView = () => {
                 ))}
               </>
             )}
+            {/* 排队消息贴在最下面：它属于"还没发生的事"，不混进已完成的对话流 */}
+            <AgentInbox />
             </div>
             </FileLinkContext.Provider>
           </div>

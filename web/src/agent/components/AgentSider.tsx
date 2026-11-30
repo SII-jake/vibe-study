@@ -8,6 +8,7 @@ import { useTranslate } from '../../i18n/index.js'
 import { IconNewChatOutline20 } from '../../components/base/icons.js'
 import { useAgentStore } from '../store.js'
 import type { AgentProject, AgentSessionSummary } from '../types.js'
+import { describeSessionActivity } from '../activity.js'
 import styles from './Agent.module.css'
 import { ViewSwitcher } from '../../app/ViewSwitcher.js'
 
@@ -24,6 +25,45 @@ const fmt = (time?: number) => {
   const date = new Date(time)
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getMonth() + 1}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+/**
+ * 行首的状态标记：在跑一个跳动的点，停住一个横杠，跑完了一个未读角标。
+ *
+ * 空闲不画任何东西——侧栏大部分会话都空闲，全画上标记反而看不出重点。
+ */
+const ActivityMark = ({ view }: { view: ReturnType<typeof describeSessionActivity> }) => {
+  const t = useTranslate()
+  if (view.kind === 'running') {
+    return (
+      <span
+        className={`${styles.activityMark} ${styles.activityRunning}`}
+        title={view.tool ? `${t('agentActivityRunning')} · ${view.tool}` : t('agentActivityRunning')}
+        aria-label={t('agentActivityRunning')}
+      />
+    )
+  }
+  if (view.kind === 'paused') {
+    return (
+      <span
+        className={`${styles.activityMark} ${styles.activityPaused}`}
+        title={t('agentActivityPaused')}
+        aria-label={t('agentActivityPaused')}
+      />
+    )
+  }
+  if (view.kind === 'done') {
+    return (
+      <span
+        className={`${styles.activityMark} ${styles.activityDone}`}
+        title={t('agentActivityDone')}
+        aria-label={t('agentActivityDone')}
+      >
+        {view.count}
+      </span>
+    )
+  }
+  return null
 }
 
 export const AgentSider = ({
@@ -44,6 +84,8 @@ export const AgentSider = ({
   const sessionID = useAgentStore((state) => state.sessionID)
   const openSession = useAgentStore((state) => state.openSession)
   const projectsError = useAgentStore((state) => state.projectsError)
+  const sessionStatus = useAgentStore((state) => state.sessionStatus)
+  const recentUnread = useAgentStore((state) => state.recentUnread)
 
   return (
     <div className={`${styles.sider} ${open ? styles.siderOpen : ''}`}>
@@ -65,7 +107,11 @@ export const AgentSider = ({
 
       {recent.length === 0 ? null : (
         <>
-          <div className={styles.sectionLabel}>{t('agentRecent')}</div>
+          <div className={styles.sectionLabel}>
+            {t('agentRecent')}
+            {/* 未读完成总数：侧栏收起时也能看出"有东西跑完了" */}
+            {recentUnread > 0 ? <span className={styles.sectionBadge}>{recentUnread}</span> : null}
+          </div>
           {recent.map((session) => (
             <button
               key={`recent-${session.id}`}
@@ -73,7 +119,15 @@ export const AgentSider = ({
               className={`${styles.row} ${session.id === sessionID ? styles.rowActive : ''}`}
               onClick={() => void openSession(session.id, session.scope?.id ?? '')}
             >
-              <span className={styles.rowTitle}>{session.title || session.id}</span>
+              <span className={styles.rowTitleLine}>
+                <ActivityMark
+                  view={describeSessionActivity({
+                    status: sessionStatus[session.id],
+                    completionNotice: session.completionNotice,
+                  })}
+                />
+                <span className={styles.rowTitle}>{session.title || session.id}</span>
+              </span>
               <span className={styles.rowMeta}>
                 {[projectNameOf(session, projects), fmt(session.time?.updated)]
                   .filter(Boolean)
@@ -107,7 +161,15 @@ export const AgentSider = ({
                 className={`${styles.sessionRow} ${session.id === sessionID ? styles.rowActive : ''}`}
                 onClick={() => void openSession(session.id, project.id)}
               >
-                <span className={styles.rowTitle}>{session.title || session.id}</span>
+                <span className={styles.rowTitleLine}>
+                  <ActivityMark
+                    view={describeSessionActivity({
+                      status: sessionStatus[session.id],
+                      completionNotice: session.completionNotice,
+                    })}
+                  />
+                  <span className={styles.rowTitle}>{session.title || session.id}</span>
+                </span>
                 <span className={styles.rowMeta}>{fmt(session.time?.updated)}</span>
               </button>
             ))
