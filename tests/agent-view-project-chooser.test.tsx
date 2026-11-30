@@ -68,6 +68,9 @@ vi.mock('../web/src/agent/events.js', () => ({
 }))
 
 const { AgentView } = await import('../web/src/agent/components/AgentView')
+const { zh } = await import('../web/src/i18n/zh')
+/** 侧栏新建按钮的文案来自共享骨架，与聊天侧栏同一个 key */
+const NEW_CHAT_LABEL = zh.newChat
 const { useAgentStore } = await import('../web/src/agent/store.js')
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -141,9 +144,9 @@ describe('项目选择不再平铺在正文里', () => {
 
     // 点侧栏"新对话"进入草稿
     const newBtn = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === '新对话',
+      (b) => b.textContent?.trim() === NEW_CHAT_LABEL,
     ) as HTMLButtonElement
-    expect(newBtn, '侧栏新建按钮文案应为"新对话"').toBeTruthy()
+    expect(newBtn, '侧栏新建按钮应与聊天侧栏同一文案').toBeTruthy()
     await act(async () => {
       newBtn.click()
       await Promise.resolve()
@@ -157,7 +160,7 @@ describe('项目选择不再平铺在正文里', () => {
     useAgentStore.setState({ projects, scopeID: '', session: null })
     act(() => root.render(<AgentView />))
     const newBtn = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === '新对话',
+      (b) => b.textContent?.trim() === NEW_CHAT_LABEL,
     ) as HTMLButtonElement
     await act(async () => {
       newBtn.click()
