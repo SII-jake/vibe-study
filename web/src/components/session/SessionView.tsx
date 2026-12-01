@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { setHasDeepLayer } from '../../app/backGesture.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
 import {
@@ -58,6 +59,12 @@ export const SessionView = ({
   const [asking, setAsking] = useState(false)
   const askingRef = useRef(false)
   askingRef.current = asking
+  // 手机端追问弹层（AskSheet）开着时它就是最上层浮层，返回键先收它。
+  // 判定要与渲染条件同源（askSelection && asking && isMobile），否则会出现
+  // "弹层还在、返回键却以为没浮层"的错位——事件就穿到 App 去弹抽屉了。
+  const askSheetOpen = isMobile && asking && askSelection !== null
+  const askSheetOpenRef = useRef(false)
+  askSheetOpenRef.current = askSheetOpen
   // 追问树面板（decisions/2026-11-25-ask-tree-navigator.md）：追问一多只能沿
   // 引子卡逐层进出，找不回之前的分支；面板摊开整棵树、标出当前位置、点即跳转。
   const [askTreeOpen, setAskTreeOpen] = useState(false)
@@ -110,6 +117,14 @@ export const SessionView = ({
   // 壳按系统默认动作（退应用/上一页历史）。
   useEffect(() => {
     const onBackKey = (event: Event) => {
+      // 追问弹层叠在最上层：返回键只收它，不退层也不交给 App 弹侧栏
+      // （与下面追问树面板同一条"叠放只关最上层"的惯例）。
+      if (askSheetOpenRef.current) {
+        event.preventDefault()
+        setAsking(false)
+        setAskSelection(null)
+        return
+      }
       // 面板开着时返回键只收面板，不退层（否则一次按键掉两级，
       // 与"叠放只关最上层"的弹层惯例一致）
       if (askTreeOpenRef.current) {
@@ -134,13 +149,19 @@ export const SessionView = ({
     return () => document.removeEventListener('vite-back', onBackKey)
   }, [session, sessionRootId, isMobile])
 
-  // 壳侧同步（选型守护同款模式）：把"当前是否还有层可退"实时同步给原生壳——
-  // 壳按返回键时只需同步读这一眼决定分叉（有层 → 发 vite-back 事件；无层 → 退应用）。
-  // 不回流任何交互事件到原生，只读暴露一个布尔状态；纯浏览器环境桥不存在时静默跳过。
+  // 壳侧同步（选型守护同款模式）：把"返回键此刻在会话页被谁占着"实时同步给原生壳——
+  // 壳按返回键时只需同步读这一眼决定分叉（有人接 → 发 vite-back 事件；没人接 → 什么都不做）。
+  // 不回流任何交互事件到原生，只读暴露状态；纯浏览器环境桥不存在时静默跳过。
+  // 走 setHasDeepLayer 而不是直接写 VibeBackKey：根层还要接管手势开侧栏，
+  // 两处各写一次桥值会互相覆盖（见 app/backGesture.ts）。
+  // overlay 传面板状态：面板开着时返回键只收面板，那次手势不该被根层拿去弹侧栏。
   useEffect(() => {
     const hasLayer = pane.centerNodeId !== null && pane.centerNodeId !== sessionRootId
-    ;(window as { VibeBackKey?: { setHasLayer(h: boolean): void } }).VibeBackKey?.setHasLayer(hasLayer)
-  }, [pane.centerNodeId, sessionRootId])
+    setHasDeepLayer(hasLayer, askTreeOpen)
+  }, [pane.centerNodeId, sessionRootId, askTreeOpen])
+
+  // 离开会话页时复位：否则切到别的视图后壳仍以为"有层可退"
+  useEffect(() => () => setHasDeepLayer(false), [])
 
   // 选择追问入口（移动端实测重塑）：
   // 选择变化只写入防抖——长按后会紧跟一连串 selectionchange（拖选手柄的轨迹），

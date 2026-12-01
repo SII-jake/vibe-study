@@ -25,6 +25,7 @@ import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import { AgentView } from '../agent/components/AgentView.js'
+import { useChatBackGesture } from './backGesture.js'
 import { useAppView } from './viewState.js'
 import styles from './App.module.css'
 
@@ -54,6 +55,10 @@ export const App = () => {
   const activeId = useChatStore((state) => state.activeId)
 
   usePreventPageScroll(isMobile)
+  // 手机端返回手势在会话根层开/收侧栏（用户 2026-12-01）：深层退层仍归
+  // SessionView，这里只接它没接住的那一次。仅聊天视图——实验视图的返回
+  // 行为未变。
+  useChatBackGesture(isMobile && view === 'chat')
 
   useEffect(() => {
     document.documentElement.lang = locale
