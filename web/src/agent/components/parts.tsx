@@ -68,21 +68,24 @@ export const PartText = ({ part }: { part: AgentTextPart }) => {
 export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
   const t = useTranslate()
   /**
-   * 进行中的思考默认展开。
+   * 一律默认收起（用户 2026-12-01）。
    *
-   * 收起只在跑完之后才有意义（过程不该比结论醒目）。跑的过程中也收成一行标签的话，
-   * 用户只看到"正在思考…"四个字不动，会以为没在流式——真机反馈正是如此：上游
-   * 已逐字推 reasoning，屏幕上却一个字都没长。所以进行中直接展开，让它能看见在动。
+   * 前一版是"进行中自动展开"，为的是让用户看见在动：上游逐字推 reasoning、
+   * 屏幕上却一个字没长会像卡住。但展开的正文把回答挤到很下面，思考本身又往往
+   * 比结论还长。改由标签上的实时字数承担进度——那几个数字在长就说明在流，
+   * 不需要把整段过程摊开占版面。
    *
-   * override 记用户自己的开合选择：点过一次之后就按用户的来，不再被状态变化抢走。
+   * 字数在客户端本地数，不依赖上游是否回来 token 用量。
+   *
+   * override 记用户自己的开合选择：点过一次之后就按用户的来，不被流式更新抢走。
    */
   const [override, setOverride] = useState<boolean | null>(null)
   const view = describeReasoningView(part)
   if (view.empty) return null
-  const open = override ?? !view.settled
+  const open = override ?? false
 
-  // 进行中给的是一颗跳动的点，结束时换成一个静态标记：
-  // 只看"有没有文字"会让两种情况长得一样，用户会以为 agent 卡住不动了。
+  // 收起后正文看不见了，进行中的信号只剩这颗点与字数：点跳动表示还在流，
+  // 字数在涨表示内容在长。想完换成静态点，字数定住。
   const label = view.settled
     ? open
       ? t('agentReasoningHide')
@@ -95,6 +98,7 @@ export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
         type="button"
         className={styles.reasoningTrigger}
         aria-expanded={open}
+        aria-label={`${label}${t('agentReasoningChars', { count: view.chars })}`}
         onClick={() => setOverride(!open)}
       >
         <span
@@ -102,6 +106,9 @@ export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
           aria-hidden
         />
         <span>{label}</span>
+        <span className={styles.reasoningChars}>
+          {t('agentReasoningChars', { count: view.chars })}
+        </span>
       </button>
       {open ? <div className={styles.reasoningBody}>{part.text}</div> : null}
     </div>

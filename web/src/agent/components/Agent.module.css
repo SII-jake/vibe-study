@@ -480,6 +480,24 @@
   background: var(--dsw-alias-label-dimmed);
 }
 
+/* 进行中的点：跳一下表示还在流。原先 tsx 就引用了这个类但 CSS 里没有定义，
+   正文默认展开时它只是个不动的圆点，看不出来；现在正文收起，这颗点是进行中
+   的主要信号之一，必须真的动。复用 activityPulse 的关键帧，不再另写一套。 */
+.reasoningDotPulse {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary);
+  animation: activityPulse 1.4s ease-in-out infinite;
+}
+
+/* 字数随流式增长：等宽数字，位数变化时标签宽度不会来回抖 */
+.reasoningChars {
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-dimmed);
+}
+
 .reasoningBody {
   margin-top: 6px;
   padding-left: 13px;

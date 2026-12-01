@@ -173,6 +173,20 @@ export type ReasoningView = {
   empty: boolean
   /** true = 已经想完（有 time.end）；false = 仍在进行中 */
   settled: boolean
+  /** 已生成的字数（不含空白）：思考块收起时用它显示进度 */
+  chars: number
+}
+
+/**
+ * 思考正文的字数。
+ *
+ * 按 Unicode 码点计，不用 `.length`——后者按 UTF-16 码元，一个 emoji 会数成 2。
+ * 去掉空白：换行与缩进是排版，不是"写了多少字"，算进去数字会虚高且跳得莫名。
+ * 用字数而不是 token 做进度，是因为字数在客户端本地可数，不依赖上游是否下发用量。
+ */
+export function countReasoningChars(text: string | null | undefined): number {
+  const stripped = (text ?? '').replace(/\s/g, '')
+  return [...stripped].length
 }
 
 /**
@@ -187,7 +201,7 @@ export function describeReasoningView(part: {
 }): ReasoningView {
   const empty = (part.text ?? '').trim() === ''
   const end = part.time?.end
-  return { empty, settled: typeof end === 'number' }
+  return { empty, settled: typeof end === 'number', chars: countReasoningChars(part.text) }
 }
 
 /**

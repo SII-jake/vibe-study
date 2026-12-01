@@ -248,6 +248,7 @@ export const en = {
   agentReasoningThinking: 'Thinking…',
   agentReasoningShow: 'Reasoning',
   agentReasoningHide: 'Hide reasoning',
+  agentReasoningChars: ' ({count} chars)',
   agentQuestionMultiple: 'Multiple choice',
   latestReminderLanguage: 'English',
   settingsLocaleZhCN: 'Simplified Chinese',

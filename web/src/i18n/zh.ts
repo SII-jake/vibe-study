@@ -237,6 +237,7 @@ export const zh = {
   agentReasoningThinking: '正在思考…',
   agentReasoningShow: '思考过程',
   agentReasoningHide: '收起思考',
+  agentReasoningChars: '（{count} 字）',
   agentQuestionMultiple: '可多选',
   latestReminderLanguage: '中文',
   settingsLocaleZhCN: '简体中文',
