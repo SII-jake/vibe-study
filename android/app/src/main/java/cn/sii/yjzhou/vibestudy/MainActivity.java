@@ -1,20 +1,25 @@
 package cn.sii.yjzhou.vibestudy;
 
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.ActionMode;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.net.http.SslError;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
@@ -27,7 +32,11 @@ import com.getcapacitor.BridgeWebViewClient;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -75,6 +84,9 @@ public class MainActivity extends BridgeActivity {
     /** 页面回写：当前是否还有追问层可退（SessionView 同步） */
     private volatile boolean vibeHasBackLayer = false;
 
+    /** 下载桥实例：JS 注入与 WebView 下载监听共用同一份，令牌表才不会分家。 */
+    private final DownloadBridge downloadBridge = new DownloadBridge();
+
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -114,6 +126,15 @@ public class MainActivity extends BridgeActivity {
                 }
                 return super.shouldOverrideUrlLoading(view, request);
             }
+        });
+
+        // 兜底：网页里任何没走 JS 桥的下载（残留的 <a download>、<a download> 以外的
+        // 触发表单提交等）都由这里接住。WebView 自己不会存盘，不接就是点了没反应。
+        // blob:/data: 拦不到（HttpURLConnection 取不了），这类必须由页面读成字节过桥，
+        // 所以这里明确跳过而不是报错。
+        getBridge().getWebView().setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (url == null || url.startsWith("blob:") || url.startsWith("data:")) return;
+            downloadBridge.saveUrlFromWebView(url, contentDisposition);
         });
 
         // 真机反馈①（外链链路本体）：window.open('_blank') 的目标由 WebChromeClient
@@ -237,6 +258,47 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /** 只对 TRUSTED_HOST 一对一钉证（证书指纹与 WebView 白名单同一枚）。 */
+    private static SSLSocketFactory pinnedSslSocketFactory() throws Exception {
+        TrustManager[] trustManagers = { new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                throw new CertificateException("no client auth");
+            }
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                if (chain.length == 0 || !TRUSTED_CERT_SHA256.equalsIgnoreCase(sha256Hex(chain[0]))) {
+                    throw new CertificateException("certificate not pinned");
+                }
+            }
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[0];
+            }
+        } };
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(null, trustManagers, null);
+        return context.getSocketFactory();
+    }
+
+    /** 钉证证书的 hostname 校验：host 一致 + 握手证书指纹匹配才放行。 */
+    private static HostnameVerifier pinnedHostnameVerifier() {
+        return (hostname, session) -> {
+            if (!TRUSTED_HOST.equals(hostname)) return false;
+            try {
+                if (session.getPeerCertificates().length > 0) {
+                    X509Certificate leaf = (X509Certificate) session.getPeerCertificates()[0];
+                    return TRUSTED_CERT_SHA256.equalsIgnoreCase(sha256Hex(leaf));
+                }
+            } catch (SSLPeerUnverifiedException ignored) {
+                // 拿不到对端证书按不信任处理
+            }
+            return false;
+        };
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -245,6 +307,9 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().addJavascriptInterface(new SelectionGuardBridge(), "VibeSelectionGuard");
             getBridge().getWebView().addJavascriptInterface(new AppUpdateBridge(), "VibeAppUpdate");
             getBridge().getWebView().addJavascriptInterface(new BackKeyBridge(), "VibeBackKey");
+            // 与 WebView 下载监听共用同一个实例：两处各 new 一个会让令牌表分家，
+            // 监听侧开的下载前端 finish 不掉。
+            getBridge().getWebView().addJavascriptInterface(downloadBridge, "VibeDownload");
         }
     }
 
@@ -451,47 +516,6 @@ public class MainActivity extends BridgeActivity {
             getBridge().getWebView().post(() -> getBridge().getWebView().evaluateJavascript(js, null));
         }
 
-        /** 只对 TRUSTED_HOST 一对一钉证（证书指纹与 WebView 白名单同一枚）。 */
-        private static SSLSocketFactory pinnedSslSocketFactory() throws Exception {
-            TrustManager[] trustManagers = { new X509TrustManager() {
-                @Override
-                public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    throw new CertificateException("no client auth");
-                }
-
-                @Override
-                public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    if (chain.length == 0 || !TRUSTED_CERT_SHA256.equalsIgnoreCase(sha256Hex(chain[0]))) {
-                        throw new CertificateException("certificate not pinned");
-                    }
-                }
-
-                @Override
-                public X509Certificate[] getAcceptedIssuers() {
-                    return new X509Certificate[0];
-                }
-            } };
-            SSLContext context = SSLContext.getInstance("TLS");
-            context.init(null, trustManagers, null);
-            return context.getSocketFactory();
-        }
-
-        /** 钉证证书的 hostname 校验：host 一致 + 握手证书指纹匹配才放行。 */
-        private static HostnameVerifier pinnedHostnameVerifier() {
-            return (hostname, session) -> {
-                if (!TRUSTED_HOST.equals(hostname)) return false;
-                try {
-                    if (session.getPeerCertificates().length > 0) {
-                        X509Certificate leaf = (X509Certificate) session.getPeerCertificates()[0];
-                        return TRUSTED_CERT_SHA256.equalsIgnoreCase(sha256Hex(leaf));
-                    }
-                } catch (SSLPeerUnverifiedException ignored) {
-                    // 拿不到对端证书按不信任处理
-                }
-                return false;
-            };
-        }
-
         private void installApk(File target) {
             Uri uri = FileProvider.getUriForFile(
                 MainActivity.this,
@@ -506,6 +530,313 @@ public class MainActivity extends BridgeActivity {
             } catch (ActivityNotFoundException ignored) {
                 // 极端 ROM 无安装器：静默失败，下次启动还会重新提示更新
             }
+        }
+    }
+
+    /**
+     * 下载桥：VibeDownload。
+     *
+     * 为什么需要它：Android WebView 不自行处理下载——没有 setDownloadListener 时，
+     * `<a download>` 的 download 属性被忽略，blob:/data: 不落盘，点击既不报错也没有
+     * 任何动作（桌面浏览器会自己处理，所以同一套代码"桌面上好、手机上点了没反应"）。
+     * 前端见 window.VibeDownload 就把字节交给这里，由原生写进系统可见位置。
+     *
+     * 两条入口：
+     * - saveUrl：只给地址，原生按地址取字节（带 WebView 的登录 Cookie，自签站按
+     *   TRUSTED_HOST 一对一钉证），用于图片与工作区原件这类同源地址；
+     * - beginSave/appendSave/finishSave：分块收字节，客户端已经拿到字节时用。
+     *   必须分块——几十 MB 的文件一次性跨桥会长时间占用 WebView 主线程；
+     *   且分块直接写临时文件，不在内存里攒整个文件。
+     *
+     * 落点（用户要能自己找到）：API 29+ 经 MediaStore 写入相册(Pictures)或
+     * 下载(Download)集合，不需要任何权限；API 24-28 退回应用外部下载目录。
+     */
+    private class DownloadBridge {
+
+        /** 正在接收字节的临时文件：beginSave 开、appendSave 写、finishSave 落盘。
+         *  @JavascriptInterface 方法跑在 WebView 的 JavaBridge 线程，多块下载会并发
+         *  进来，所以容器必须是线程安全的。 */
+        private final Map<String, PendingDownload> pending = new ConcurrentHashMap<>();
+        private final java.util.concurrent.atomic.AtomicInteger tokenSeq =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+        private final class PendingDownload {
+            final String filename;
+            final String mimeType;
+            final File temp;
+            final FileOutputStream out;
+
+            PendingDownload(String filename, String mimeType, File temp, FileOutputStream out) {
+                this.filename = filename;
+                this.mimeType = mimeType;
+                this.temp = temp;
+                this.out = out;
+            }
+        }
+
+        /** WebView 下载监听入口：网页里没走 JS 桥的下载由这里接住。 */
+        void saveUrlFromWebView(String url, String contentDisposition) {
+            saveUrl(url, fileNameOf(url, contentDisposition));
+        }
+
+        /** 按地址下载。返回 false 表示连提交都做不到（前端据此退回锚点路径）。 */
+        @JavascriptInterface
+        public boolean saveUrl(String url, String filename) {
+            if (url == null || url.isEmpty()) return false;
+            final String name = safeFileName(filename);
+            final String targetUrl = url;
+            new Thread(() -> {
+                File temp = null;
+                try {
+                    temp = File.createTempFile("vibe-download", ".part", getCacheDir());
+                    HttpURLConnection conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+                    if (conn instanceof HttpsURLConnection https) {
+                        Uri parsed = Uri.parse(targetUrl);
+                        if (TRUSTED_HOST.equals(parsed.getHost())) {
+                            https.setSSLSocketFactory(pinnedSslSocketFactory());
+                            https.setHostnameVerifier(pinnedHostnameVerifier());
+                        }
+                    }
+                    // 同源资产要带 WebView 手上的登录 Cookie，否则直接 401；
+                    // HttpURLConnection 与 WebView 不共享 cookie 罐，必须自己搬。
+                    String cookie = CookieManager.getInstance().getCookie(targetUrl);
+                    if (cookie != null && !cookie.isEmpty()) {
+                        conn.setRequestProperty("Cookie", cookie);
+                    }
+                    conn.setConnectTimeout(15_000);
+                    conn.setReadTimeout(60_000);
+                    conn.connect();
+                    if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) {
+                        toast("下载失败（HTTP " + conn.getResponseCode() + "）");
+                        return;
+                    }
+                    String mimeType = mimeTypeOf(conn.getContentType());
+                    try (InputStream in = conn.getInputStream();
+                         OutputStream out = new FileOutputStream(temp)) {
+                        copy(in, out);
+                    }
+                    conn.disconnect();
+                    toast(publish(temp, name, mimeType) ? "已保存：" + name : "保存失败");
+                } catch (Exception error) {
+                    toast("下载失败，请检查网络");
+                } finally {
+                    if (temp != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        temp.delete();
+                    }
+                }
+            }).start();
+            return true;
+        }
+
+        /** 开一个接收窗口，返回令牌；空串表示开不了（前端据此退回锚点路径）。 */
+        @JavascriptInterface
+        public String beginSave(String filename, String mimeType) {
+            try {
+                File temp = File.createTempFile("vibe-download", ".part", getCacheDir());
+                FileOutputStream out = new FileOutputStream(temp);
+                String token = "d" + tokenSeq.getAndIncrement();
+                pending.put(token, new PendingDownload(
+                    safeFileName(filename),
+                    mimeType == null ? "" : mimeType,
+                    temp,
+                    out
+                ));
+                return token;
+            } catch (Exception error) {
+                return "";
+            }
+        }
+
+        /** 追加一块（base64）。false 表示该令牌已作废，前端应改走锚点兜底。 */
+        @JavascriptInterface
+        public boolean appendSave(String token, String base64) {
+            PendingDownload item = pending.get(token);
+            if (item == null) return false;
+            try {
+                item.out.write(Base64.decode(base64, Base64.DEFAULT));
+                return true;
+            } catch (Exception error) {
+                cancelSave(token);
+                return false;
+            }
+        }
+
+        /** 收尾并落盘；true 表示文件已写进用户可见位置。 */
+        @JavascriptInterface
+        public boolean finishSave(String token) {
+            PendingDownload item = pending.remove(token);
+            if (item == null) return false;
+            boolean saved = false;
+            try {
+                item.out.flush();
+                item.out.close();
+                saved = publish(item.temp, item.filename, item.mimeType);
+            } catch (Exception ignored) {
+                saved = false;
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                item.temp.delete();
+            }
+            toast(saved ? "已保存：" + item.filename : "保存失败");
+            return saved;
+        }
+
+        /** 放弃这块下载（前端中途失败或页面关闭），删临时文件。 */
+        @JavascriptInterface
+        public void cancelSave(String token) {
+            PendingDownload item = pending.remove(token);
+            if (item == null) return;
+            try {
+                item.out.close();
+            } catch (Exception ignored) {
+                // 已经关了或写失败，都不影响删临时文件
+            }
+            //noinspection ResultOfMethodCallIgnored
+            item.temp.delete();
+        }
+
+        /** 把临时文件搬到用户找得到的位置。 */
+        private boolean publish(File source, String filename, String mimeType) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    return publishViaMediaStore(source, filename, mimeType);
+                }
+                File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) return false;
+                if (!dir.exists() && !dir.mkdirs()) return false;
+                try (InputStream in = new java.io.FileInputStream(source);
+                     OutputStream out = new FileOutputStream(uniqueFile(dir, filename))) {
+                    copy(in, out);
+                }
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        /** API 29+ 走 MediaStore：图片进相册，其它进下载，均无需存储权限。 */
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+        private boolean publishViaMediaStore(File source, String filename, String mimeType) {
+            Uri target = insertIntoMediaStore(filename, mimeType);
+            if (target == null) return false;
+            try (InputStream in = new java.io.FileInputStream(source);
+                 OutputStream out = getContentResolver().openOutputStream(target)) {
+                if (out == null) return false;
+                copy(in, out);
+            } catch (Exception error) {
+                // 写失败要撤掉刚插入的空条目，否则相册/下载里留一条打不开的 0 字节记录
+                try {
+                    getContentResolver().delete(target, null, null);
+                } catch (Exception ignored) {
+                    // 删不掉也只能作罢，不掩盖原始失败
+                }
+                return false;
+            }
+            // 写完才把 IS_PENDING 摘掉：否则边写边在相册/下载里露出一条 0 字节的条目，
+            // 用户这时去点就是"文件打不开"（API 29+ 的官方推荐做法）。
+            try {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                getContentResolver().update(target, done, null, null);
+            } catch (Exception ignored) {
+                // 摘不掉锁也只是条目一直处于 pending，不影响文件本身写完
+            }
+            return true;
+        }
+
+        @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+        private Uri insertIntoMediaStore(String filename, String mimeType) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            if (mimeType != null && !mimeType.isEmpty()) {
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            }
+            // 写完整之前不让系统看到这条记录，避免出现打不开的半截文件
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri collection;
+            if (mimeType != null && mimeType.startsWith("image/")) {
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    Environment.DIRECTORY_PICTURES + "/vibe study");
+                collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            } else {
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            }
+            return getContentResolver().insert(collection, values);
+        }
+
+        /** 同名文件不覆盖：加序号。 */
+        private File uniqueFile(File dir, String filename) {
+            File candidate = new File(dir, filename);
+            if (!candidate.exists()) return candidate;
+            String base = filename;
+            String ext = "";
+            int dot = filename.lastIndexOf('.');
+            if (dot > 0) {
+                base = filename.substring(0, dot);
+                ext = filename.substring(dot);
+            }
+            for (int i = 1; i < 1000; i++) {
+                File next = new File(dir, base + " (" + i + ")" + ext);
+                if (!next.exists()) return next;
+            }
+            return candidate;
+        }
+
+        private void copy(InputStream in, OutputStream out) throws IOException {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+            out.flush();
+        }
+
+        /** Content-Type 可能带 ";charset=..."，MediaStore 只要类型本身。 */
+        private String mimeTypeOf(String contentType) {
+            if (contentType == null || contentType.isEmpty()) return "application/octet-stream";
+            int semi = contentType.indexOf(';');
+            return (semi > 0 ? contentType.substring(0, semi) : contentType).trim();
+        }
+
+        /** 文件名去掉路径分隔符等非法字符：它直接进 MediaStore 与文件系统。 */
+        private String safeFileName(String filename) {
+            String name = filename == null ? "" : filename.trim();
+            name = name.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "-");
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) return "download";
+            return name;
+        }
+
+        /**
+         * WebView 下载监听拿到的文件名：优先用服务器给的 Content-Disposition，
+         * 其次取地址末段。都取不到才退成 download——不能空名进 MediaStore。
+         */
+        private String fileNameOf(String url, String contentDisposition) {
+            if (contentDisposition != null) {
+                // 同时兼容 filename*=UTF-8''xxx 与 filename="xxx"
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("filename\\*?=(?:UTF-8'')?\"?([^\";]+)\"?", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(contentDisposition);
+                if (m.find()) {
+                    try {
+                        return java.net.URLDecoder.decode(m.group(1).trim(), "UTF-8");
+                    } catch (Exception ignored) {
+                        return m.group(1).trim();
+                    }
+                }
+            }
+            try {
+                String path = Uri.parse(url).getLastPathSegment();
+                if (path != null && !path.isEmpty()) return path;
+            } catch (Exception ignored) {
+                // 地址解析不了就落到下面的兜底名
+            }
+            return "download";
+        }
+
+        private void toast(String message) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show());
         }
     }
 

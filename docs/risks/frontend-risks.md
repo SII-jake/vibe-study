@@ -2,6 +2,26 @@
 
 新条目加在本节最上方。
 
+## 桌面浏览器验过的下载，在手机壳里等于没实现
+
+- 症状：图片、PDF 在电脑上点下载能存下来，用户报"手机端还是下载不了"——
+  点了既不报错也没有任何反应。
+- 根因：**Android WebView 不自行处理下载**。没有 `setDownloadListener` 时，
+  `<a download>` 的 `download` 属性被忽略，`blob:` / `data:` 地址也不落盘。
+  桌面浏览器（Chrome/Edge）会自己接管这两条路径，安卓 WebView 不会。
+  壳里三个 JS 桥（`VibeSelectionGuard`/`VibeAppUpdate`/`VibeBackKey`）都没有下载通道，
+  Capacitor 也不代劳，整条链路上没有任何一处会把字节写进文件系统。
+- 关键点：`triggerDownload` / `downloadByUrl` 在 WebView 里"执行成功"——anchor 建了、
+  点了、没抛错。所以单测、桌面手测、DOM 断言全绿，手机上却什么都没存下来。
+  验证必须问"文件到底进没进磁盘"，不能只看"动作有没有触发"。
+- 做法：壳注入 `VibeDownload` 桥（`MainActivity.DownloadBridge`），前端见桥就把字节
+  交给原生：`saveUrl` 按地址取（带 WebView 的 Cookie，自签站照样一对一钉证），
+  `begin/append/finish` 分块收字节（几十 MB 不能一次跨桥）。API 29+ 经 MediaStore
+  写相册/下载并置 `IS_PENDING`，避免露出 0 字节的半截条目。WebView 再挂
+  `setDownloadListener` 兜住没走桥的残留路径。
+- 教训：凡是依赖"宿主环境帮我完成"的行为（下载、新窗口、剪贴板、文件选择），
+  都要在真壳里验一次；桌面的 WebView 模拟不了 WebView 自己的限制。
+
 ## 「读取接口不给字节」时，下载按钮会变成点了没反应的空壳
 
 - 症状：PDF、Word、Excel 点开有提示、有下载按钮，点下载什么都不发生，也不报错。

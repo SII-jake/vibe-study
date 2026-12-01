@@ -6,7 +6,7 @@
  * "让浏览器直接存那个地址"——跨域没开 CORS 时 fetch 会失败，但 <a download>
  * 指向该地址仍能存下来，什么都不做才是最差的结果。
  */
-import { downloadByUrl, triggerDownload } from '../../agent/files.js'
+import { downloadByUrl, nativeDownloadByUrl, triggerDownload } from '../../agent/files.js'
 
 /**
  * 给下载取一个像样的文件名。
@@ -36,12 +36,15 @@ export function imageFileName(src: string, alt: string): string {
 /**
  * 按地址下载一张图。
  *
- * 优先取字节走 Blob：这样文件名由我们决定，跨域开了 CORS 的图也不会被浏览器
- * 改名或直接在新标签里打开。取不到就退回直链下载。
+ * 手机壳里先交给原生按地址取字节落盘：WebView 不处理 <a download>，页面自己
+ * fetch 再搬过桥也白搬一遍整张图。浏览器里仍按原路：先取字节走 Blob（文件名
+ * 由我们决定，跨域开了 CORS 的图也不会被改名或在新标签里打开），取不到再退回
+ * 直链下载。
  */
 export async function downloadImageByUrl(src: string, alt: string): Promise<void> {
   if (src === '') return
   const filename = imageFileName(src, alt)
+  if (nativeDownloadByUrl(src, filename)) return
 
   try {
     const response = await fetch(src)

@@ -141,6 +141,100 @@ export type DownloadPayload =
   | { filename: string; mimeType: string; bytes: Uint8Array }
   | { error: string }
 
+// ---------- 手机壳下载通道 ----------
+
+/**
+ * 壳注入的下载桥（android/.../MainActivity.java 的 DownloadBridge）。
+ *
+ * 为什么要它：Android WebView 不自行处理下载——没有 setDownloadListener 时
+ * `<a download>` 的 download 属性被忽略，blob:/data: 也不落盘，点击既不报错
+ * 也没有任何动作。桌面浏览器会自己处理，所以同一套代码"桌面上好、手机上点了没反应"。
+ *
+ * 分块而不是一次传整个文件：跨桥的字符串要过 JS↔Java 的序列化，
+ * 几十 MB 的 PDF 一次性塞过去会让 WebView 主线程卡死甚至 OOM。
+ */
+type NativeDownloadBridge = {
+  saveUrl(url: string, filename: string): boolean
+  beginSave(filename: string, mimeType: string): string
+  appendSave(token: string, base64: string): boolean
+  finishSave(token: string): boolean
+  cancelSave(token: string): void
+}
+
+declare global {
+  interface Window {
+    VibeDownload?: NativeDownloadBridge
+  }
+}
+
+/** 每块字节数。base64 后约 341KB，留在跨桥序列化的安全范围内。 */
+const NATIVE_CHUNK_BYTES = 256 * 1024
+
+/** 取下载桥；纯浏览器环境返回 null，调用方走既有锚点路径。 */
+const nativeDownloadBridge = (): NativeDownloadBridge | null => {
+  if (typeof window === 'undefined') return null
+  const bridge = window.VibeDownload
+  return bridge && typeof bridge.saveUrl === 'function' ? bridge : null
+}
+
+/** 字节 → base64。按 8KB 步长拼二进制串，避免 apply 参数过多导致栈溢出。 */
+const bytesToBase64 = (bytes: Uint8Array): string => {
+  let binary = ''
+  const step = 8192
+  for (let offset = 0; offset < bytes.length; offset += step) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + step))
+  }
+  return btoa(binary)
+}
+
+/**
+ * 让壳把字节写成文件。
+ *
+ * @returns 是否已交给壳并成功落盘；false 表示调用方应退回锚点下载
+ */
+const saveBytesNative = (filename: string, mimeType: string, bytes: Uint8Array): boolean => {
+  const bridge = nativeDownloadBridge()
+  if (!bridge) return false
+  let token = ''
+  try {
+    token = bridge.beginSave(filename, mimeType)
+    if (token === '') return false
+    for (let offset = 0; offset < bytes.length; offset += NATIVE_CHUNK_BYTES) {
+      const chunk = bytes.subarray(offset, offset + NATIVE_CHUNK_BYTES)
+      if (!bridge.appendSave(token, bytesToBase64(chunk))) {
+        bridge.cancelSave(token)
+        return false
+      }
+    }
+    return bridge.finishSave(token)
+  } catch {
+    if (token !== '') bridge.cancelSave(token)
+    return false
+  }
+}
+
+/**
+ * 让壳按地址取字节并存盘。原生取字节带着 WebView 的登录 Cookie，
+ * 也不受 CORS 限制，所以跨域图同样能落盘。
+ *
+ * 走这条路而不是"页面 fetch 成字节再搬过桥"：几十 MB 的图搬两遍纯属浪费。
+ *
+ * @returns 是否已交给壳；false 表示调用方应退回锚点路径
+ */
+export const nativeDownloadByUrl = (src: string, filename: string): boolean => {
+  if (src === '') return false
+  const bridge = nativeDownloadBridge()
+  if (!bridge) return false
+  // blob:/data: 原生侧取不到，得由页面读成字节再走分块桥
+  if (src.startsWith('blob:') || src.startsWith('data:')) return false
+  try {
+    // 原生按绝对地址取字节：WebView 里的相对地址没有可解析的基准
+    return bridge.saveUrl(new URL(src, window.location.href).href, filename)
+  } catch {
+    return false
+  }
+}
+
 // ---------- 应用内预览 ----------
 
 /**
@@ -220,17 +314,13 @@ export function toDownloadPayload(content: FileContent): DownloadPayload {
  * 便于单测覆盖。用 Blob + <a download> 而非 data URL——后者在手机上受长度限制。
  */
 export function triggerDownload(payload: { filename: string; mimeType: string; bytes: Uint8Array }) {
+  // 手机壳优先：WebView 不落盘，必须交给原生写
+  if (saveBytesNative(payload.filename, payload.mimeType, payload.bytes)) return
   // 先复制进新数组：bytes 可能是更大 buffer 的视图，且 TS 的 BlobPart 不接受
   // ArrayBufferLike 的视图类型；复制一份既贴合语义也让类型收敛
   const blob = new Blob([new Uint8Array(payload.bytes)], { type: payload.mimeType })
   const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = payload.filename
-  anchor.rel = 'noopener'
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
+  anchorDownload(url, payload.filename)
   // 立刻 revoke 会让部分浏览器取消下载，延后回收
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
@@ -243,8 +333,28 @@ export function triggerDownload(payload: { filename: string; mimeType: string; b
  * 以及工作区原件（raw 地址本身就带 attachment 头，不必再取一遍）。
  */
 export function downloadByUrl(src: string, filename: string): void {
+  if (src === '') return
+  // blob:/data: 原生侧取不到，先由页面读成字节再走分块桥
+  if (nativeDownloadBridge() && (src.startsWith('blob:') || src.startsWith('data:'))) {
+    void fetch(src)
+      .then((response) => (response.ok ? response.blob() : Promise.reject(new Error())))
+      .then(async (blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (!saveBytesNative(filename, blob.type || 'application/octet-stream', bytes)) {
+          anchorDownload(src, filename)
+        }
+      })
+      .catch(() => anchorDownload(src, filename))
+    return
+  }
+  if (nativeDownloadByUrl(src, filename)) return
+  anchorDownload(src, filename)
+}
+
+/** 页面侧唯一的锚点下载出口，原生桥不在或失败时兜底。 */
+const anchorDownload = (href: string, filename: string) => {
   const anchor = document.createElement('a')
-  anchor.href = src
+  anchor.href = href
   anchor.download = filename
   anchor.rel = 'noopener'
   document.body.appendChild(anchor)
