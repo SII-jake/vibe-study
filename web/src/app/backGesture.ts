@@ -9,9 +9,9 @@
  * "壳要不要派发"由前端通过 VibeBackKey 桥实时上报，因此这条链路纯前端即可，
  * 不必重打 APK。上报口径是两项之和：
  *   - 有没有深层可退（SessionView 随 pane 上报）；
- *   - 当前视图是否允许用手势开侧栏（聊天视图、移动端）。
+ *   - 是不是移动端（桌面没有系统返回手势）。
  *
- * 两处若各写一次桥值就会互相覆盖，所以合并只在这里发生。
+ * 一处若各写一次桥值就会互相覆盖，所以合并只在这里发生。
  */
 import { useEffect } from 'react'
 
@@ -27,14 +27,37 @@ type BackKeyBridge = { setHasLayer(hasLayer: boolean): void }
 let deepLayer = false
 /** 会话页有浮层占着返回键（追问树面板、追问弹层等），由 SessionView 上报 */
 let sessionOverlay = false
-/** 当前视图允许用手势开侧栏 */
+/** 盖在抽屉之上的全屏浮层：key → 关闭动作，后注册的视为更靠上层 */
+const overlays = new Map<string, () => void>()
+/** 当前是否接管根层返回（移动端） */
 let gestureEnabled = false
 
 const bridge = () => (window as { VibeBackKey?: BackKeyBridge }).VibeBackKey
 
 /** 任一成立就要壳派发手势；否则壳不知道这一层有人接，会直接退应用 */
 const sync = () => {
-  bridge()?.setHasLayer(deepLayer || sessionOverlay || gestureEnabled)
+  bridge()?.setHasLayer(deepLayer || sessionOverlay || overlays.size > 0 || gestureEnabled)
+}
+
+/**
+ * 登记/注销一个全屏浮层的关闭动作。手势到来时先收最靠上那一层，
+ * 而不是在它背后打开抽屉——抽屉层级 800，全屏预览 1000，开了也看不见。
+ *
+ * 只收全屏浮层：锚定在按钮上的小下拉虽然层级更高（2000），但抽屉露在它
+ * 旁边仍然看得见，用户按一次能收到两个反应，反而不该由这里抢着关。
+ */
+export const setOverlay = (key: string, close: (() => void) | null) => {
+  if (close) overlays.set(key, close)
+  else overlays.delete(key)
+  sync()
+}
+
+/** 收掉最靠上的一层；没有浮层返回 false */
+const closeTopOverlay = (): boolean => {
+  const top = [...overlays.values()].at(-1)
+  if (!top) return false
+  top()
+  return true
 }
 
 /**
@@ -52,12 +75,12 @@ export const setHasDeepLayer = (value: boolean, overlay = false) => {
 }
 
 /**
- * 聊天视图在移动端接管根层返回：开/收侧栏。
+ * 移动端接管根层返回：收浮层，其次开/收侧栏。
  *
  * 深层已经退过层的手势不再动侧栏——否则一次左滑有时退两层、有时顺手弹侧栏。
  * 判据取两重：SessionView 是否上报了深层，以及事件是否已被消费。
  */
-export const useChatBackGesture = (enabled: boolean) => {
+export const useBackGestureSider = (enabled: boolean) => {
   useEffect(() => {
     gestureEnabled = enabled
     sync()
@@ -83,6 +106,9 @@ export const useChatBackGesture = (enabled: boolean) => {
       // 挂载而排在本组件之前，正常情况下它已经 preventDefault。
       if (deepLayer || sessionOverlay || event.defaultPrevented) return
       event.preventDefault()
+      // 全屏浮层（图片预览）盖在抽屉之上：先收它，
+      // 否则抽屉在它背后打开，用户看到的还是"没反应"。
+      if (closeTopOverlay()) return
       if (useMobileSider.getState().open) closeMobileSider()
       else openMobileSider()
     }

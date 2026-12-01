@@ -8,4 +8,5 @@ server/.env
 eval/reports/
 *.jks
 android/keystore.properties
+signing-creds-bundle*.tar.gz
 server/data/

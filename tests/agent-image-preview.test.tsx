@@ -28,6 +28,10 @@ vi.hoisted(() => {
 })
 
 const { PartAttachment } = await import('../web/src/agent/components/parts')
+const { useBackGestureSider } = await import('../web/src/app/backGesture.js')
+const { useMobileSider, closeMobileSider } = await import(
+  '../web/src/components/sider/mobileSiderState.js'
+)
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -164,5 +168,39 @@ describe('预览可以放到原尺寸', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
     expect(previewImages()).toHaveLength(0)
+  })
+})
+
+/**
+ * 接线用例：预览组件必须真的登记进浮层栈。
+ *
+ * 单测只验模块本身不够——抽屉层级 800、预览 1000，若预览没登记，
+ * 手势会在预览背后把抽屉打开，用户看到的还是"划了没反应"（用户 2026-12-01）。
+ */
+const WithBackGesture = () => {
+  useBackGestureSider(true)
+  return <PartAttachment part={attachment} />
+}
+
+describe('返回手势先收预览，不在它背后开抽屉', () => {
+  it('预览开着时按返回：预览关掉，抽屉不弹；再按一次抽屉才开', () => {
+    act(() => {
+      closeMobileSider()
+      root.render(<WithBackGesture />)
+    })
+    act(() => (container.querySelector('img') as HTMLImageElement).click())
+    expect(previewImages(), '前提：预览已经开着').toHaveLength(1)
+
+    act(() => {
+      document.dispatchEvent(new Event('vite-back', { cancelable: true }))
+    })
+    expect(previewImages(), '那一次手势应该收掉预览').toHaveLength(0)
+    expect(useMobileSider.getState().open, '抽屉不该在预览背后打开').toBe(false)
+
+    act(() => {
+      document.dispatchEvent(new Event('vite-back', { cancelable: true }))
+    })
+    expect(useMobileSider.getState().open, '预览收完之后手势回到开侧栏').toBe(true)
+    act(() => closeMobileSider())
   })
 })

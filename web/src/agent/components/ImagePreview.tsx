@@ -10,12 +10,13 @@
  *
  * 用 portal 挂到 body：正文列有 overflow 与层叠上下文，就地渲染会被裁掉。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useTranslate } from '../../i18n/index.js'
 import { IconButton } from '../../components/base/IconButton.js'
 import { IconCloseOutline16 } from '../../components/base/icons.js'
+import { setOverlay } from '../../app/backGesture.js'
 import styles from './Agent.module.css'
 
 export const ImagePreview = ({
@@ -30,6 +31,14 @@ export const ImagePreview = ({
   const t = useTranslate()
   /** 是否按 1:1 原尺寸显示；默认适应屏幕 */
   const [actual, setActual] = useState(false)
+
+  // 返回手势要先收这一层：预览是全屏的、层级 1000，比侧栏抽屉（800）高，
+  // 抽屉若在它背后打开，用户看到的仍是"划了没反应"。
+  const overlayKey = useId()
+  useEffect(() => {
+    setOverlay(overlayKey, onClose)
+    return () => setOverlay(overlayKey, null)
+  }, [overlayKey, onClose])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
