@@ -4,7 +4,7 @@
  * 不读写聊天视图的 store、IndexedDB 与 /api/nodes——两套引擎各自的权威不同，
  * 混在一起会让"保存/同步"的语义变得无法解释。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { IconMenuOutline20 } from '../../components/base/icons.js'
@@ -19,6 +19,11 @@ import { PermissionCard, QuestionCard } from './Cards.js'
 import { PartAttachment, renderPart } from './parts.js'
 import { setSiderCollapsed, useSettings } from '../../services/settings.js'
 import { SiderCollapsed, siderStyles } from '../../components/sider/SiderShell.js'
+import {
+  closeMobileSider,
+  openMobileSider,
+  useMobileSider,
+} from '../../components/sider/mobileSiderState.js'
 import { groupPartsByMessage } from '../parts.js'
 import type { AgentAttachmentPart } from '../types.js'
 import { decodeFileResponse, toDownloadPayload, triggerDownload } from '../files.js'
@@ -82,8 +87,15 @@ export const AgentView = () => {
         })
       })
   }
-  /** 移动端侧栏抽屉：默认收起，否则正文只剩一百多像素 */
-  const [siderOpen, setSiderOpen] = useState(false)
+  /**
+   * 移动端侧栏抽屉：与聊天视图共用同一份状态（mobileSiderState）。
+   *
+   * 原先这里是本组件的 useState，切走视图组件就卸载，切回来抽屉又收起——
+   * 在边栏里点「Agent」之后边栏自己消失，接着挑已有会话都做不到
+   * （用户 2026-12-01）。抽屉是"整个应用的移动端边栏"，不是某个视图的
+   * 内部状态，所以必须同源。
+   */
+  const siderOpen = useMobileSider((state) => state.open)
 
   // 贴底跟随：agent 在流式输出时内容持续增长，不跟就会被甩在后面；
   // 但用户主动上滑查看历史时不抢滚动（与聊天视图同一取舍）。
@@ -153,7 +165,7 @@ export const AgentView = () => {
             type="button"
             className={styles.menuButton}
             aria-label={t('expandSiderbarButton')}
-            onClick={() => setSiderOpen(true)}
+            onClick={openMobileSider}
           >
             <IconMenuOutline20 />
           </button>
@@ -176,22 +188,22 @@ export const AgentView = () => {
           高度短一整条顶栏（用户 2026-11-30）。 */}
       {isMobile && siderOpen ? (
         <>
-          <div className={styles.siderMask} onClick={() => setSiderOpen(false)} />
+          <div className={styles.siderMask} onClick={closeMobileSider} />
           <div className={siderStyles.drawer}>
             <AgentSider
               mobile
-              onCollapse={() => setSiderOpen(false)}
+              onCollapse={closeMobileSider}
               onNewSession={(scope) => {
                 // 一次没选过项目也照样进新对话：输入框上方有项目下拉，
                 // 进去再选即可，不必先绕去侧栏（用户 2026-11-30）
                 void newSession(scope)
-                setSiderOpen(false)
+                closeMobileSider()
               }}
               onPickProject={(scope) => {
                 // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
                 closeSession()
                 void openScope(scope)
-                setSiderOpen(false)
+                closeMobileSider()
               }}
             />
           </div>
