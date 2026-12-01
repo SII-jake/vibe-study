@@ -72,6 +72,28 @@ function queryOf(searchParams, keys) {
 
 const SCOPE_KEYS = ['scopeID', 'directory']
 
+/**
+ * 上游 raw 路由的 scope 段：base64url(scopeID)。
+ *
+ * 编码规则只留在这一处：客户端只传 scopeID，不自己编码。上游对不合法的
+ * scope 段回 400 ScopeRequired（实测），所以编码错了会表现为"文件下不了"。
+ */
+function scopeTokenOf(scopeID) {
+  return Buffer.from(scopeID, 'utf8').toString('base64url')
+}
+
+/**
+ * 工作区相对路径里，任何一段都不许穿越。
+ *
+ * 上游自己也会拦（Access denied: path traversal），但在这里先挡：非法路径
+ * 根本不该离开本服务。
+ */
+function unsafeWorkspacePath(path) {
+  if (path === '' || path.includes('\0')) return true
+  if (path.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(path)) return true
+  return path.split(/[\\/]+/).some((segment) => segment === '..')
+}
+
 /** 路由表：每项负责匹配形状、重写目标路径与查询串，可改写请求体。 */
 const ROUTES = [
   {
@@ -333,6 +355,38 @@ const ROUTES = [
       const keys = [...SCOPE_KEYS, ...required, 'offset', 'limit', 'mode']
       return { path: '/workspace/files/read', query: queryOf(query, keys) }
     },
+  },
+  {
+    method: 'GET',
+    match: (parts) =>
+      parts.length === 2 && parts[0] === 'files' && parts[1] === 'raw' ? {} : null,
+    /**
+     * 下载工作区文件原件（PDF、Word、Excel 等）。
+     *
+     * /workspace/files/read 对二进制只回元数据（kind: binary，不带字节），
+     * 所以"把文件拿走"只能走上游的 raw 路由。上游把 scope 放进路径段
+     * （base64url(scopeID)）而不是查询串，路径也整段在 URL 里，所以这里
+     * 自己拼：逐段编码、斜杠保留，拼不上就不发。
+     */
+    rewrite: (_m, { query }) => {
+      const required = ['scopeID', 'workspaceID', 'workspaceGeneration', 'path']
+      const missing = required.filter((key) => (query.get(key) ?? '') === '')
+      if (missing.length > 0) return { invalid: `缺少参数：${missing.join('、')}` }
+
+      const path = query.get('path')
+      if (unsafeWorkspacePath(path)) return { invalid: '路径不合法' }
+
+      const segments = path.split('/').map(encodeURIComponent)
+      return {
+        path: `/workspace/files/raw/${scopeTokenOf(query.get('scopeID'))}/${encodeURIComponent(
+          query.get('workspaceID'),
+        )}/${encodeURIComponent(query.get('workspaceGeneration'))}/${segments.join('/')}`,
+        // download=1 让上游带 attachment 头；字节与类型由本服务的通用透传送回
+        query: 'download=1',
+      }
+    },
+    // 逐块转发：原件可能几十 MB（实测 PDF 42 MB），整份读进内存没必要
+    stream: true,
   },
   {
     method: 'GET',

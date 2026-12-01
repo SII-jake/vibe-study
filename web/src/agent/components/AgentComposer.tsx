@@ -16,7 +16,7 @@ import {
 } from '../../components/base/icons.js'
 import { draftKeyOf, useAgentStore } from '../store.js'
 import { Picker } from './Picker.js'
-import { ImagePreview } from './ImagePreview.js'
+import { openPreview } from '../../components/preview/previewState.js'
 import { resolveAgentChoice } from '../parts.js'
 import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
@@ -49,8 +49,6 @@ export const AgentComposer = () => {
   const scopeID = useAgentStore((state) => state.scopeID)
   const newSession = useAgentStore((state) => state.newSession)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  /** 正在放大的那张草稿图；null 表示没有预览 */
-  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null)
 
   // 草稿按会话取：切到别的会话时这里自然换成那一份，不会把文字带过去
   const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
@@ -101,7 +99,13 @@ export const AgentComposer = () => {
                   <button
                     type="button"
                     className={styles.draftThumbButton}
-                    onClick={() => setPreview({ src: assetUrlToSrc(item.asset.url), alt: item.filename })}
+                    onClick={() =>
+                      openPreview({
+                        kind: 'image',
+                        src: assetUrlToSrc(item.asset.url),
+                        alt: item.filename,
+                      })
+                    }
                   >
                     <img
                       className={styles.draftThumb}
@@ -211,9 +215,6 @@ export const AgentComposer = () => {
         </Button>
         </div>
       </div>
-      {preview ? (
-        <ImagePreview src={preview.src} alt={preview.alt} onClose={() => setPreview(null)} />
-      ) : null}
     </div>
   )
 }

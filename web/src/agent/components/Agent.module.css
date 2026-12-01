@@ -1195,3 +1195,88 @@
     max-width: calc(100% - 24px);
   }
 }
+
+/* ---------- 工作区文件预览 ---------- */
+
+/* 与图片预览同一层（1000）：都盖满屏，返回手势要能先收掉它们 */
+.filePreviewOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background-color: rgba(0, 0, 0, 0.82);
+}
+
+/* 面板撑满可用区：文本要读得多，卡片式留白在这只会少显示内容 */
+.filePreviewPanel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  max-height: 100%;
+  min-height: 0;
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+  overflow: hidden;
+}
+
+.filePreviewHeader {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.filePreviewName {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 正文区：保留原样的换行与缩进，长行横向滚动而不是折成一片 */
+.filePreviewText {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-overflow-scrolling: touch;
+}
+
+.filePreviewBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px;
+  overflow: auto;
+}
+
+.filePreviewImage {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+/* 截断与不可预览的说明：次要颜色，不抢正文 */
+.filePreviewNote {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}

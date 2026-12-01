@@ -26,8 +26,9 @@ import {
 } from '../../components/sider/mobileSiderState.js'
 import { groupPartsByMessage } from '../parts.js'
 import type { AgentAttachmentPart } from '../types.js'
-import { decodeFileResponse, toDownloadPayload, triggerDownload } from '../files.js'
+import { buildRawFileUrl, decodeFileResponse } from '../files.js'
 import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
+import { openPreviewFromContent } from '../../components/preview/fromFile.js'
 import styles from './Agent.module.css'
 
 const STATUS_KEY = {
@@ -56,10 +57,13 @@ export const AgentView = () => {
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
 
   /**
-   * 正文里的相对路径 → 向 Synergy 取字节 → 触发下载。
+   * 正文里的相对路径 → 向 Synergy 取内容 → 在应用内预览。
    *
    * 相对路径指向宿主工作区里的真实文件，浏览器打不开（会被拼成 https://x.md）；
    * 没有工作区时直接提示，不发出注定失败的请求。
+   *
+   * 预览状态在全局（components/preview）：聊天视图与实验区共用同一层，
+   * 否则同一个文件在两个视图里点开行为不一样。
    */
   const openFile = (path: string) => {
     if (!workspace || scopeID === '') {
@@ -69,15 +73,13 @@ export const AgentView = () => {
     void api
       .readWorkspaceFile(scopeID, workspace, path)
       .then((body) => {
-        const content = decodeFileResponse(body, path)
-        const payload = toDownloadPayload(content)
-        if ('error' in payload) {
-          useAgentStore.setState({
-            error: t('agentFileUnavailable', { reason: payload.error }),
-          })
-          return
-        }
-        triggerDownload(payload)
+        // 带上原件地址：PDF、Word、Excel 这类读取接口只回元数据，
+        // 没有原件地址就等于"能看提示、点下载没反应"
+        openPreviewFromContent(
+          decodeFileResponse(body, path),
+          path,
+          buildRawFileUrl(workspace, path, scopeID),
+        )
       })
       .catch((cause) => {
         useAgentStore.setState({

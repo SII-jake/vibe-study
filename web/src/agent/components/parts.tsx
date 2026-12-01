@@ -11,7 +11,8 @@ import { useTranslate } from '../../i18n/index.js'
 import { Markdown } from '../../components/markdown/Markdown.js'
 import { describeReasoningView, describeToolState } from '../parts.js'
 import { describeAttachment } from '../attachments.js'
-import { ImagePreview } from './ImagePreview.js'
+import { openPreview } from '../../components/preview/previewState.js'
+import { openPreviewFromUrl } from '../../components/preview/fromFile.js'
 import type {
   AgentAttachmentPart,
   AgentPart,
@@ -191,30 +192,33 @@ export const PartStepFinish = ({ part }: { part: AgentStepFinishPart }) => {
  */
 export const PartAttachment = ({ part }: { part: AgentAttachmentPart }) => {
   const view = describeAttachment(part)
-  // 缩略图点开看大图：消息里的图 320px 封顶，截屏发出去自己都看不清
-  const [preview, setPreview] = useState(false)
   if (view.src === '') return null
   if (view.kind === 'image') {
     return (
       <div className={styles.partAttachment}>
+        {/* 缩略图点开看大图：消息里的图 320px 封顶，截屏发出去自己都看不清。
+            预览走全局那一层，与聊天视图、正文图片共用同一个行为。 */}
         <button
           type="button"
           className={styles.partAttachmentButton}
-          onClick={() => setPreview(true)}
+          onClick={() => openPreview({ kind: 'image', src: view.src, alt: view.filename })}
         >
           <img className={styles.partAttachmentImage} src={view.src} alt={view.filename} />
         </button>
-        {preview ? (
-          <ImagePreview src={view.src} alt={view.filename} onClose={() => setPreview(false)} />
-        ) : null}
       </div>
     )
   }
+  // 非图片附件（pdf、zip、md……）也能点开看：能在应用内看的直接摊开，
+  // 看不了的如实说明并保留下载。原先只有一行下载链接，等于"点了就走"。
   return (
     <div className={styles.partAttachment}>
-      <a className={styles.partAttachmentFile} href={view.src} download={view.filename}>
+      <button
+        type="button"
+        className={styles.partAttachmentFile}
+        onClick={() => void openPreviewFromUrl(view.src, view.filename, part.mime ?? '')}
+      >
         {view.filename}
-      </a>
+      </button>
     </div>
   )
 }

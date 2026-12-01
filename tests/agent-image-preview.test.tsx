@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
- * 上传的图片要能点开看大图（用户 2026-11-30）。
+ * 点图片能看大图（用户 2026-11-30 提出，2026-12-01 扩大为"所有图片"）。
  *
- * 现状：图片只是一张缩略图（消息里 320px 封顶、草稿区 56×56），点了没反应。
+ * 原先图片只是一张缩略图（消息里 320px 封顶、草稿区 56×56），点了没反应，
  * 截屏发出去以后自己都看不清写了什么。
  *
- * 期望：点缩略图 → 全屏预览；点遮罩或按 Esc 关闭。
+ * 预览层已统一到 components/preview 并由 App 挂一份，所以这里按新架构验：
+ * 点缩略图 → 全局预览状态被写上 → PreviewLayer 渲染出全屏预览。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -28,6 +29,8 @@ vi.hoisted(() => {
 })
 
 const { PartAttachment } = await import('../web/src/agent/components/parts')
+const { PreviewLayer } = await import('../web/src/components/preview/PreviewLayer')
+const { usePreviewState } = await import('../web/src/components/preview/previewState.js')
 const { useBackGestureSider } = await import('../web/src/app/backGesture.js')
 const { useMobileSider, closeMobileSider } = await import(
   '../web/src/components/sider/mobileSiderState.js'
@@ -41,6 +44,7 @@ let root: Root
 beforeEach(async () => {
   const { setLocale } = await import('../web/src/services/settings')
   setLocale('zh-CN')
+  usePreviewState.getState().close()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -48,6 +52,8 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
+  usePreviewState.getState().close()
+  document.querySelectorAll('[data-image-preview]').forEach((node) => node.remove())
 })
 
 const attachment = {
@@ -65,15 +71,22 @@ const attachment = {
  *
  * 不能用 `body > div img` 找：正文容器本身就是 body 的直接子节点，
  * 那样会把缩略图一起匹配进来，断言永远为 1，测不出"有没有真的弹预览"。
- * 所以预览层自带 data-image-preview 标记，只认它里面的图。
  */
 const previewImages = () =>
   [...document.querySelectorAll('[data-image-preview] img')] as HTMLImageElement[]
 
+/** 同时挂正文与预览层：真实应用里 App 就是这么挂的。 */
+const Scene = () => (
+  <>
+    <PartAttachment part={attachment} />
+    <PreviewLayer />
+  </>
+)
+
 describe('图片可点开预览', () => {
   it('点缩略图后出现全屏预览，且用的是同一张图', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     expect(previewImages(), '还没点就不该有预览层').toHaveLength(0)
 
@@ -86,9 +99,17 @@ describe('图片可点开预览', () => {
     expect(previews[0]?.getAttribute('src')).toBe(thumb.getAttribute('src'))
   })
 
+  it('资产地址换成读取路径后再交给预览层', () => {
+    act(() => {
+      root.render(<Scene />)
+    })
+    act(() => (container.querySelector('img') as HTMLImageElement).click())
+    expect(previewImages()[0]?.getAttribute('src')).toBe('/api/agent/assets/shot.png')
+  })
+
   it('按 Esc 关闭预览，缩略图还在', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     act(() => (container.querySelector('img') as HTMLImageElement).click())
     expect(previewImages()).toHaveLength(1)
@@ -102,7 +123,7 @@ describe('图片可点开预览', () => {
 
   it('点预览的遮罩关闭', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     act(() => (container.querySelector('img') as HTMLImageElement).click())
     const overlay = document.querySelector('[data-image-preview]') as HTMLElement
@@ -114,11 +135,15 @@ describe('图片可点开预览', () => {
     expect(previewImages()).toHaveLength(0)
   })
 
-  it('非图片附件不受影响（没有可点的预览）', () => {
+  it('非图片附件不会误开图片预览', () => {
     act(() => {
-      root.render(<PartAttachment part={{ ...attachment, mime: 'application/pdf', filename: 'a.pdf' }} />)
+      root.render(
+        <>
+          <PartAttachment part={{ ...attachment, mime: 'application/pdf', filename: 'a.pdf' }} />
+          <PreviewLayer />
+        </>,
+      )
     })
-    expect(container.querySelector('img')).toBeNull()
     expect(previewImages()).toHaveLength(0)
   })
 })
@@ -130,7 +155,7 @@ describe('图片可点开预览', () => {
 describe('预览可以放到原尺寸', () => {
   it('默认适应屏幕；点图切到原尺寸，再点回到适应', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     act(() => (container.querySelector('img') as HTMLImageElement).click())
 
@@ -147,18 +172,16 @@ describe('预览可以放到原尺寸', () => {
 
   it('点图不会把预览关掉（否则放大就白点了）', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     act(() => (container.querySelector('img') as HTMLImageElement).click())
-    const preview = previewImages()[0] as HTMLImageElement
-
-    act(() => preview.click())
+    act(() => (previewImages()[0] as HTMLImageElement).click())
     expect(previewImages()).toHaveLength(1)
   })
 
   it('切到原尺寸后按 Esc 仍能关闭', () => {
     act(() => {
-      root.render(<PartAttachment part={attachment} />)
+      root.render(<Scene />)
     })
     act(() => (container.querySelector('img') as HTMLImageElement).click())
     act(() => (previewImages()[0] as HTMLImageElement).click())
@@ -172,14 +195,19 @@ describe('预览可以放到原尺寸', () => {
 })
 
 /**
- * 接线用例：预览组件必须真的登记进浮层栈。
+ * 接线用例：预览必须真的登记进浮层栈。
  *
- * 单测只验模块本身不够——抽屉层级 800、预览 1000，若预览没登记，
- * 手势会在预览背后把抽屉打开，用户看到的还是"划了没反应"（用户 2026-12-01）。
+ * 抽屉层级 800、预览 1000，若预览没登记，手势会在预览背后把抽屉打开，
+ * 用户看到的还是"划了没反应"（用户 2026-12-01）。
  */
 const WithBackGesture = () => {
   useBackGestureSider(true)
-  return <PartAttachment part={attachment} />
+  return (
+    <>
+      <PartAttachment part={attachment} />
+      <PreviewLayer />
+    </>
+  )
 }
 
 describe('返回手势先收预览，不在它背后开抽屉', () => {

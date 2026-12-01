@@ -18,6 +18,7 @@ import { ensureApiKey } from '../components/settings/settingsDialogState.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
+import { PreviewLayer } from '../components/preview/PreviewLayer.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
 import { stopReadAloud } from '../services/speech/readAloud.js'
@@ -153,6 +154,9 @@ export const App = () => {
         {view === 'chat' ? <SearchPanel /> : null}
       </div>
       <SettingsDialog />
+      {/* 预览层只有一份，挂在根上：聊天视图与实验区的图片/文件共用它，
+          免得同一样东西在两个视图里点开行为不一样（用户 2026-12-01） */}
+      <PreviewLayer />
       <Toast />
     </>
   )

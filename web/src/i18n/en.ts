@@ -232,6 +232,11 @@ export const en = {
   agentStepCost: 'Cost',
   agentFileNoWorkspace: 'This session has no workspace, cannot read the file',
   agentFileUnavailable: 'Cannot open this file: {reason}',
+  agentFilePreviewDownload: 'Download',
+  agentFilePreviewTruncated: 'This file is long; only the beginning is shown',
+  agentFilePreviewLoadFailed: 'Failed to read the file, please retry',
+  agentFilePreviewBinaryHint:
+    'This file cannot be viewed in the app; download it and open it in another app',
   agentModel: 'Model',
   agentModelSearch: 'Search models…',
   agentModelEmpty: 'No matching models',

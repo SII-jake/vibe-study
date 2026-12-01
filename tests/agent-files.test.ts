@@ -67,6 +67,7 @@ describe('文件读取结果的解码', () => {
       text: '# 标题',
       mimeType: 'text/markdown',
       filename: 'a.md',
+      truncated: false,
     })
   })
 

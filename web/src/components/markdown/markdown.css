@@ -11,6 +11,20 @@
   max-width: 100%;
 }
 
+/* 资产图（asset://）是真图片、不是链接：圆角与边框跟消息附件一致，
+   免得对话里的图看起来像贴上去的一块异色方块。能点开预览时给手型。 */
+.ds-markdown-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1);
+}
+
+.ds-markdown-image[role='button'] {
+  cursor: pointer;
+}
+
 .ds-markdown {
   h1 {
     font: var(--dsw-font-markdown-h1);

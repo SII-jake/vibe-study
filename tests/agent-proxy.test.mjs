@@ -573,3 +573,90 @@ describe('Synergy 转发配置', () => {
     expect(config.synergyToken).toBe('abc')
   })
 })
+
+/**
+ * 工作区文件原件下载（用户 2026-12-01：PDF、Word、Excel 这类也要能下载）。
+ *
+ * /workspace/files/read 对二进制只回元数据（kind: binary，不带字节），
+ * 所以"下载"必须走上游的 raw 路由。raw 的 scope 段是 base64url(scopeID)，
+ * 由本服务拼好，客户端只传 scopeID，不自己编码——编码规则留在一处。
+ */
+describe('工作区文件原件下载', () => {
+  it('按 raw 路由拼地址：scope 段是 base64url，带 download=1', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' })
+      response.end(Buffer.from([1, 2, 3]))
+    })
+
+    await fetch(
+      `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=3&path=docs/report.pdf`,
+    )
+    expect(upstream.calls[0].url).toBe(
+      '/workspace/files/raw/cHJvajE/wsp_1/3/docs/report.pdf?download=1',
+    )
+  })
+
+  it('原字节与类型原样传回，不改写成 JSON', async () => {
+    const { proxy } = await wire((request, response) => {
+      response.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      })
+      response.end(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+    })
+
+    const response = await fetch(
+      `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=3&path=a.docx`,
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('wordprocessingml')
+    const bytes = Buffer.from(await response.arrayBuffer())
+    expect(bytes).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+  })
+
+  it('中文与空格路径逐段编码，斜杠保留', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' })
+      response.end('x')
+    })
+
+    await fetch(
+      `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=${encodeURIComponent('资料/季度 报告.pdf')}`,
+    )
+    expect(upstream.calls[0].url).toBe(
+      `/workspace/files/raw/cHJvajE/wsp_1/1/${encodeURIComponent('资料')}/${encodeURIComponent('季度 报告.pdf')}?download=1`,
+    )
+  })
+
+  it('穿越路径拒收，不把请求打到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' })
+      response.end('x')
+    })
+
+    for (const path of ['../secret.pdf', 'a/../../etc/passwd', '/etc/passwd', '..\\win.ini']) {
+      const response = await fetch(
+        `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1&path=${encodeURIComponent(path)}`,
+      )
+      expect(response.status, path).toBe(400)
+    }
+    expect(upstream.calls).toEqual([])
+  })
+
+  it('四个参数缺一不可', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/pdf' })
+      response.end('x')
+    })
+
+    for (const query of [
+      'workspaceID=wsp_1&workspaceGeneration=1&path=a.pdf',
+      'scopeID=proj1&workspaceGeneration=1&path=a.pdf',
+      'scopeID=proj1&workspaceID=wsp_1&path=a.pdf',
+      'scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=1',
+    ]) {
+      const response = await fetch(`${proxy.origin}/api/agent/files/raw?${query}`)
+      expect(response.status, query).toBe(400)
+    }
+    expect(upstream.calls).toEqual([])
+  })
+})

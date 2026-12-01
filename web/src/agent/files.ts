@@ -52,10 +52,32 @@ export function buildFileQuery(
   return params.toString()
 }
 
+/**
+ * 原件下载地址：PDF、Word、Excel 这类只能整份拿走。
+ *
+ * 不能复用上面的读取接口——/workspace/files/read 对二进制只回元数据，
+ * 不带字节，拿它当下载地址等于点了没反应。服务端的 files/raw 转发到上游
+ * 的 raw 路由，回的是原始字节加 attachment 头。
+ */
+export function buildRawFileUrl(
+  workspace: AgentWorkspaceRef,
+  path: string,
+  scopeID: string,
+): string | null {
+  if (!workspace || workspace.id === '') return null
+  const params = new URLSearchParams({
+    scopeID,
+    workspaceID: workspace.id,
+    workspaceGeneration: String(workspace.generation),
+    path,
+  })
+  return `/api/agent/files/raw?${params.toString()}`
+}
+
 // ---------- 读取结果的解码 ----------
 
 export type FileContent =
-  | { kind: 'text'; text: string; mimeType: string; filename: string }
+  | { kind: 'text'; text: string; mimeType: string; filename: string; truncated: boolean }
   | { kind: 'image'; base64: string; mimeType: string; filename: string }
   | { kind: 'unsupported'; reason: string }
 
@@ -85,6 +107,9 @@ export function decodeFileResponse(body: unknown, fallbackName: string): FileCon
       text: record.content,
       mimeType: typeof record.mimeType === 'string' ? record.mimeType : 'text/plain',
       filename: baseName(record.path, fallbackName),
+      // 上游按行数上限截断大文件，只给前若干行。不把这个标记带出来，
+      // 用户会以为整个文件就这么长——预览必须能说明"只显示了开头"。
+      truncated: record.truncated === true,
     }
   }
 
@@ -115,6 +140,44 @@ export function decodeFileResponse(body: unknown, fallbackName: string): FileCon
 export type DownloadPayload =
   | { filename: string; mimeType: string; bytes: Uint8Array }
   | { error: string }
+
+// ---------- 应用内预览 ----------
+
+/**
+ * 预览用的内容形状。
+ *
+ * 与 FileContent 分开：那边是"读回来的原始结果"，这边是"能直接塞进界面的东西"。
+ * 图片在这一步就拼成 data URL——预览层不该关心 base64 怎么还原。
+ */
+export type FilePreviewContent =
+  | { kind: 'text'; filename: string; text: string; truncated: boolean }
+  | { kind: 'image'; filename: string; src: string }
+  | { kind: 'unsupported'; reason: string }
+
+/**
+ * 读取结果 → 可预览内容。
+ *
+ * 读不了的类型原样透传成 unsupported，绝不降级成"空文件"：用户点开看到一片
+ * 空白，会分不清是文件坏了还是实现没做。
+ */
+export function toPreview(content: FileContent): FilePreviewContent {
+  if (content.kind === 'text') {
+    return {
+      kind: 'text',
+      filename: content.filename,
+      text: content.text,
+      truncated: content.truncated,
+    }
+  }
+  if (content.kind === 'image') {
+    return {
+      kind: 'image',
+      filename: content.filename,
+      src: `data:${content.mimeType};base64,${content.base64}`,
+    }
+  }
+  return { kind: 'unsupported', reason: content.reason }
+}
 
 /** base64 → 字节。图片走这条，文本按 UTF-8 编码，两者最终都变成同一个 Blob。 */
 const decodeBase64 = (value: string): Uint8Array => {

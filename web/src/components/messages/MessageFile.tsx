@@ -7,6 +7,8 @@ import type { FileAttachment } from '../../services/chat/types.js'
 import { IconPhotoErrorFill20, IconRefreshOutline16 } from '../base/icons.js'
 import { Tooltip } from '../base/Tooltip.js'
 import { FileCard } from '../files/FileCard.js'
+import { openPreview } from '../preview/previewState.js'
+import { openPreviewFromUrl } from '../preview/fromFile.js'
 import styles from './MessageFile.module.css'
 
 /** 原件从 IndexedDB 读出并生成本地地址；undefined 表示加载中，null 表示原件缺失。 */
@@ -134,17 +136,19 @@ export const MessageFile = ({
       )
     }
 
-    // 正常态：链接到原件
+    // 正常态：点开在应用内看大图
+    //
+    // 原先是指向原件的 <a target=_blank>，手机上会跳出应用、到系统浏览器里
+    // 看一张孤零零的图，回不到对话（用户 2026-12-01：所有图片都要能预览）。
     return url ? (
-      <a
+      <button
+        type="button"
         className={clsx(styles.image, styles.imageThumb)}
-        href={url}
-        target="_blank"
-        rel="noreferrer"
         title={file.name}
+        onClick={() => openPreview({ kind: 'image', src: url, alt: file.name })}
       >
         {preview}
-      </a>
+      </button>
     ) : (
       // 原件还没加载出来（极短暂）
       <div className={styles.image} />
@@ -158,7 +162,12 @@ export const MessageFile = ({
       status={uploading ? 'uploading' : failed ? 'error' : 'done'}
       error={errorText}
       onRetry={retry ?? undefined}
-      onOpen={url && !upload ? () => window.open(url, '_blank', 'noreferrer') : undefined}
+      // 文档附件同样在应用内预览：能当文本读的摊开给看，读不了的说明并给下载
+      onOpen={
+        url && !upload
+          ? () => void openPreviewFromUrl(url, file.name, file.mimeType)
+          : undefined
+      }
     />
   )
 }
