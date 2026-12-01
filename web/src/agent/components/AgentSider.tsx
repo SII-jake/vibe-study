@@ -13,6 +13,7 @@ import { useAgentStore } from '../store.js'
 import type { AgentProject, AgentSessionSummary } from '../types.js'
 import { describeSessionActivity } from '../activity.js'
 import { SiderSection, SiderShell } from '../../components/sider/SiderShell.js'
+import { closeMobileSider } from '../../components/sider/mobileSiderState.js'
 import styles from './Agent.module.css'
 
 const projectNameOf = (session: AgentSessionSummary, projects: AgentProject[]) => {
@@ -93,6 +94,17 @@ export const AgentSider = ({
   const sessionStatus = useAgentStore((state) => state.sessionStatus)
   const recentUnread = useAgentStore((state) => state.recentUnread)
 
+  /**
+   * 点会话 = 要把正文露出来，抽屉必须让开。
+   *
+   * 抽屉改成共享状态后不再随卸载重置，这里不显式关就会一直盖在正文上，
+   * 看着像"点了没反应"（用户 2026-12-01）。聊天侧栏的行一直是这么做的。
+   */
+  const pick = (id: string, scope: string) => {
+    void openSession(id, scope)
+    closeMobileSider()
+  }
+
   return (
     <SiderShell
       mobile={mobile}
@@ -118,7 +130,7 @@ export const AgentSider = ({
               key={`recent-${session.id}`}
               type="button"
               className={`${styles.row} ${session.id === sessionID ? styles.rowActive : ''}`}
-              onClick={() => void openSession(session.id, session.scope?.id ?? '')}
+              onClick={() => pick(session.id, session.scope?.id ?? '')}
             >
               <span className={styles.rowTitleLine}>
                 <ActivityMark
@@ -162,7 +174,7 @@ export const AgentSider = ({
                   key={session.id}
                   type="button"
                   className={`${styles.sessionRow} ${session.id === sessionID ? styles.rowActive : ''}`}
-                  onClick={() => void openSession(session.id, project.id)}
+                  onClick={() => pick(session.id, project.id)}
                 >
                   <span className={styles.rowTitleLine}>
                     <ActivityMark
