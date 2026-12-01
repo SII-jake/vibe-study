@@ -9,6 +9,7 @@ import {
   toPreview,
   toDownloadPayload,
   triggerDownload,
+  downloadByUrl,
   type FileContent,
 } from '../../agent/files.js'
 import { translate } from '../../i18n/index.js'
@@ -25,17 +26,6 @@ import { openPreview } from './previewState.js'
 const extOf = (name: string): string => {
   const index = name.lastIndexOf('.')
   return index > 0 && index < name.length - 1 ? name.slice(index + 1).toLowerCase() : ''
-}
-
-/** 让浏览器把某个地址当文件存下来（附件没有字节，只能交给浏览器自己取）。 */
-const downloadByUrl = (src: string, filename: string) => {
-  const anchor = document.createElement('a')
-  anchor.href = src
-  anchor.download = filename
-  anchor.rel = 'noopener'
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
 }
 
 /**

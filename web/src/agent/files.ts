@@ -234,3 +234,20 @@ export function triggerDownload(payload: { filename: string; mimeType: string; b
   // 立刻 revoke 会让部分浏览器取消下载，延后回收
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
+
+/**
+ * 让浏览器把某个地址当文件存下来。
+ *
+ * 与上面的 triggerDownload 是两条路：那边字节在我们手上（建 Blob 自己命名），
+ * 这边只有一个地址，字节交给浏览器去取。用在两处：跨域取不到字节时的退路，
+ * 以及工作区原件（raw 地址本身就带 attachment 头，不必再取一遍）。
+ */
+export function downloadByUrl(src: string, filename: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = src
+  anchor.download = filename
+  anchor.rel = 'noopener'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+}

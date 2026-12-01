@@ -6,7 +6,7 @@
  * "让浏览器直接存那个地址"——跨域没开 CORS 时 fetch 会失败，但 <a download>
  * 指向该地址仍能存下来，什么都不做才是最差的结果。
  */
-import { triggerDownload } from '../../agent/files.js'
+import { downloadByUrl, triggerDownload } from '../../agent/files.js'
 
 /**
  * 给下载取一个像样的文件名。
@@ -33,17 +33,6 @@ export function imageFileName(src: string, alt: string): string {
   return fromUrl !== '' ? `${fromUrl}.png` : fallback
 }
 
-/** 让浏览器自己把地址当文件存下来（拿不到字节时的退路）。 */
-const saveByUrl = (src: string, filename: string) => {
-  const anchor = document.createElement('a')
-  anchor.href = src
-  anchor.download = filename
-  anchor.rel = 'noopener'
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-}
-
 /**
  * 按地址下载一张图。
  *
@@ -61,6 +50,6 @@ export async function downloadImageByUrl(src: string, alt: string): Promise<void
     const bytes = new Uint8Array(await blob.arrayBuffer())
     triggerDownload({ filename, mimeType: blob.type || 'image/png', bytes })
   } catch {
-    saveByUrl(src, filename)
+    downloadByUrl(src, filename)
   }
 }
