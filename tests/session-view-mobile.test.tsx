@@ -259,8 +259,10 @@ describe('手机端选中追问 → AskSheet 底部弹层 + 提交即导航（�
 
 // 返回键分层（decisions/2026-11-19 §三.1）：系统返回键先退层、再退应用。
 // 实现契约：壳按返回键时向前端发 'vite-back' 自定义事件——有追问层开着时
-// SessionView 接住、执行 planGoBack 退一层（事件被消费）；在主线根层时
-// 不接、壳走系统默认动作（退应用）。vue/capacitor 生态有同名插件惯例沿用契约。
+// SessionView 接住、执行 planGoBack 退一层（事件被消费）。主线根层本组件不接：
+// 手机端由 App 接管为开/收侧栏（decisions/2026-12-01-chat-back-gesture-sider.md），
+// 本文件只断言 SessionView 自身的分工，故根层仍是 defaultPrevented=false。
+// vue/capacitor 生态有同名插件惯例沿用契约。
 describe('系统返回键分层：先退层、再退应用（vite-back 事件契约）', () => {
   it('下潜后按返回键退到父层，主线根层按返回不拦截', async () => {
     const session = await seedStore(baseSession())
@@ -440,5 +442,35 @@ describe('手机端追问树（图标入口 + 整屏下潜）', () => {
     expect(document.querySelector('[data-ask-tree-panel]')).toBeNull()
     // 层没退：仍是 2 格（下潜状态保持不变）
     expect(container.querySelectorAll('[data-lane]').length).toBe(2)
+  }, 20000)
+})
+
+// 追问弹层占着返回键（用户 2026-12-01 加入根层返回开侧栏之后）：弹层开着时
+// 按返回只收弹层，不能让那次手势穿到 App 去把抽屉盖在弹层上。
+describe('手机端追问弹层：返回键只收弹层', () => {
+  it('AskSheet 开着时按返回：弹层关闭，事件被消费，仍停在根层', async () => {
+    const session = await seedStore(baseSession())
+    act(() => {
+      root.render(<SessionView session={session} siderCollapsed={false} />)
+    })
+    const frag = container.querySelectorAll('[data-fragment-index]')[1]
+    if (!frag) throw new Error('第二片段宿主缺失')
+    const range = document.createRange()
+    range.selectNodeContents(frag.querySelector('strong') ?? frag)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    act(() => { document.dispatchEvent(new Event('selectionchange')) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 450)) })
+    const askBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('追问'))
+    act(() => { (askBtn as HTMLButtonElement).click() })
+    expect(container.querySelector('[data-ask-sheet]')).toBeTruthy()
+
+    const event = new Event('vite-back', { cancelable: true })
+    act(() => { document.dispatchEvent(event) })
+
+    expect(container.querySelector('[data-ask-sheet]'), '弹层应关掉').toBeNull()
+    expect(event.defaultPrevented, '必须消费，别穿到 App 去弹抽屉').toBe(true)
+    expect(container.querySelectorAll('[data-lane]').length, '仍停在根层').toBe(1)
   }, 20000)
 })
