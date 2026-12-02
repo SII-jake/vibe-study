@@ -2,6 +2,22 @@
 
 新条目加在本节最上方。
 
+## 手机壳里「可编辑」和「可选中」是两件事，只报可编辑就选不了正文
+
+- 症状：实验区（Agent 视图）的对话正文长按选不中，选中的字稍纵即逝，系统「复制」菜单也出不来；
+  聊天视图有 CopyButton，所以只有正文长按这条路走不通时才被发现。
+- 根因：壳在 `MainActivity#onActionModeStarted` 里只看页面通过 `VibeSelectionGuard` 上报的
+  `editableFocused`，为 false 就 `mode.finish()`——选区连同系统菜单一起被掐掉。而页面侧
+  `services/selectionGuard.ts` 原来只把 input/textarea/contenteditable 当「可放行」，
+  正文一律上报不可编辑。于是正文再可选中也白搭：壳根本不问「可不可选」，只问「放不放行」。
+- 做法：把两件事分开——新增 `[data-select-text]` 标记「可选中复制的正文」，判定时
+  `isEditableElement(el) || isSelectableTextElement(el)` 合并上报；Agent 视图的每一轮消息挂上该标记。
+  另加 `pointerdown` 时登记目标并上报：长按时序是「按下 → 选区形成 → 菜单启动」，壳只读一次值，
+  只靠 `selectionchange` 会晚一拍，菜单照样被掐。不做「松手清空」——安卓的选择菜单可能在
+  `pointerup` 之后才起来。
+- 边界：只标消息正文，不标按钮/装饰区，避免把抑制一并放掉；聊天视图不动，它靠
+  `contextMenuGuard` + 自建选区交互，语义不同。
+
 ## 「表里没有」和「表里的值」是两个信号，只用一个就会永久卡住
 
 - 症状：实验区某个会话早就跑完，顶栏一直显示 Running、输入框一直挂着停止按钮；

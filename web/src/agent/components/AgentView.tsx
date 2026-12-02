@@ -258,8 +258,14 @@ export const AgentView = () => {
               <>
                 {groupPartsByMessage(session).map((group) =>
                   group.role === 'user' ? (
-                    // 用户的话用气泡靠右，与聊天视图一致；否则与 agent 输出混成一团
-                    <div key={group.messageID} className={`${styles.turn} ${styles.turnUser}`}>
+                    // 用户的话用气泡靠右，与聊天视图一致；否则与 agent 输出混成一团。
+                    // data-select-text：手机壳只在标了这个的区域放行系统选择菜单，
+                    // 不标就长按选不了、复制不了（用户 2026-12-02）。
+                    <div
+                      key={group.messageID}
+                      className={`${styles.turn} ${styles.turnUser}`}
+                      data-select-text=""
+                    >
                        {group.parts.map((part) => {
                          if (part.type === 'text') {
                            return (
@@ -276,7 +282,11 @@ export const AgentView = () => {
                        })}
                     </div>
                   ) : (
-                    <div key={group.messageID} className={`${styles.turn} ${styles.turnAssistant}`}>
+                    <div
+                      key={group.messageID}
+                      className={`${styles.turn} ${styles.turnAssistant}`}
+                      data-select-text=""
+                    >
                       {group.parts.map((part) => renderPart(part))}
                     </div>
                   ),

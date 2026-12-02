@@ -33,7 +33,28 @@ export function isEditableElement(el: Element | null): boolean {
 }
 
 /**
- * 当前是否「可编辑上下文」：判定优先级选区 > 焦点。
+ * 判断元素是否落在「可选中复制」的正文区（`data-select-text`）。
+ *
+ * 正文不是可编辑元素，但用户要能选中一段再复制：壳侧 onActionModeStarted
+ * 只问「放不放行」，不问「可不可编辑」，所以这里把两个来源分开判定、合并上报。
+ * 只标消息正文，不标按钮/装饰区，避免把抑制一并放掉。
+ */
+export function isSelectableTextElement(el: Element | null): boolean {
+  if (!el) return false
+  return el.closest('[data-select-text]') !== null
+}
+
+/**
+ * 最后一次按下的目标。
+ *
+ * 手机长按的时序是「按下 → 选区形成 → 系统菜单启动」，而壳在 onActionModeStarted
+ * 里只读一次我们上报的值。若只靠 selectionchange 上报，可能晚于那一刻，菜单照样被
+ * mode.finish() 掐掉。按下时就把目标记下来，让判定提前成立。
+ */
+let lastPointerTarget: Element | null = null
+
+/**
+ * 当前是否放行系统选择菜单：可编辑上下文 > 选区所在元素 > 焦点 > 按下目标。
  * 输入框持焦后再长按正文，长按点已不在输入框里——此时若只按焦点放行，
  * 系统菜单会在正文区重新漏出；以选区所在元素为准，覆盖焦点口径。
  */
@@ -43,15 +64,22 @@ function editableContextNow(): boolean {
     const anchor = selection.anchorNode
     if (anchor) {
       const el = anchor.nodeType === Node.ELEMENT_NODE ? (anchor as Element) : anchor.parentElement
-      return isEditableElement(el)
+      return isEditableElement(el) || isSelectableTextElement(el)
     }
   }
-  return isEditableElement(document.activeElement)
+  if (isEditableElement(document.activeElement)) return true
+  if (isSelectableTextElement(document.activeElement)) return true
+  if (isEditableElement(lastPointerTarget)) return true
+  return isSelectableTextElement(lastPointerTarget)
 }
 
-/** 把当前可编辑上下文推给原生层；桥不存在时静默。 */
+/** 把当前上下文推给原生层；桥不存在时静默。值没变就不重复过桥。 */
+let lastReported: boolean | null = null
 function notifyNative() {
-  window.VibeSelectionGuard?.setEditableFocused(editableContextNow())
+  const next = editableContextNow()
+  if (next === lastReported) return
+  lastReported = next
+  window.VibeSelectionGuard?.setEditableFocused(next)
 }
 
 /**
@@ -64,12 +92,24 @@ export function installSelectionGuard(): () => void {
   const onFocusOut = () => {
     setTimeout(notifyNative, 0)
   }
+  // 按下即登记目标：手机长按时壳在 onActionModeStarted 里只读一次值，
+  // 那一刻选区往往还没形成、selectionchange 还没派发，只靠它上报会晚一拍。
+  // 不做「松手清空」：安卓长按的选择菜单可能在 pointerup 之后才起来，清掉会把
+  // 刚放行的判定又打回抑制。每次按下都会覆盖这里，本来也不会串到下一次操作。
+  const onPointerDown = (event: Event) => {
+    lastPointerTarget = event.target instanceof Element ? event.target : null
+    notifyNative()
+  }
+  document.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('focusin', notifyNative, true)
   document.addEventListener('focusout', onFocusOut, true)
   document.addEventListener('selectionchange', notifyNative)
   return () => {
+    document.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('focusin', notifyNative, true)
     document.removeEventListener('focusout', onFocusOut, true)
     document.removeEventListener('selectionchange', notifyNative)
+    lastReported = null
+    lastPointerTarget = null
   }
 }
