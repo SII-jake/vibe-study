@@ -159,6 +159,19 @@ let generation = 0
  */
 const statusFromEvent = new Set<string>()
 
+/**
+ * 连续几轮在状态表里查不到某个会话。
+ *
+ * 状态表只收录非空闲会话，"从表里消失"本身就是这一轮跑完的信号（真机 2026-12-02：
+ * 会话早结束，顶栏一直 Running、停止按钮一直挂着，重进会话才"自己好了"）。
+ * 但表相对开跑有一小段写入延迟，第一次空手就判结束会让停止按钮在开跑瞬间闪没，
+ * 所以连续两次空手才认。表里重新出现就清零。
+ */
+const missingFromTable = new Map<string, number>()
+
+/** 连续空手到这个次数即认定这一轮结束 */
+const MISSING_POLLS_TO_FINISH = 2
+
 const closeSource = () => {
   source?.close()
   source = null
@@ -234,12 +247,34 @@ export const useAgentStore = create<AgentState>((set, get) => ({
        * 表相对 SSE 是滞后的（真机实测：SSE 已报 idle 后表里还写着 busy），
        * 所以 SSE 给过状态的会话不再听表的——否则刚跑完的会话被改回 busy，
        * 停止按钮就永久残留。
+       *
+       * 表只收录非空闲会话，所以"表里没有"本身也是结束信号：SSE 的 idle 在
+       * 切后台/断线时送不到，只靠表里有值那一条分支就永远退不出 busy
+       * （真机 2026-12-02：会话早结束，顶栏一直 Running，重进才自己好）。
+       * 开跑瞬间表还没写进去，所以连续两轮空手才认，见 MISSING_POLLS_TO_FINISH。
        */
       const { session } = get()
       const entry = session ? sessionStatus[session.sessionID] : undefined
       if (session && entry && !statusFromEvent.has(session.sessionID)) {
         const type = entry.type
         if (type !== session.status) set({ session: { ...session, status: type } })
+      }
+      if (session) {
+        if (entry) {
+          missingFromTable.delete(session.sessionID)
+        } else if (session.status !== 'idle') {
+          const misses = (missingFromTable.get(session.sessionID) ?? 0) + 1
+          missingFromTable.set(session.sessionID, misses)
+          if (misses >= MISSING_POLLS_TO_FINISH) {
+            missingFromTable.delete(session.sessionID)
+            // 判结束即把权威交回状态表：万一是误判（开跑瞬间表还没写进去），
+            // 表下一轮列出这条会话时才能把它改回在跑。不撤标记就永久停在 idle。
+            statusFromEvent.delete(session.sessionID)
+            set({ session: { ...session, status: 'idle' } })
+          }
+        } else {
+          missingFromTable.delete(session.sessionID)
+        }
       }
       // 有会话从表里消失 = 它这一轮跑完了：这时才去刷 recent 拿角标。
       // 每轮都刷是白花的流量，而"跨项目跑完"没有事件可订阅（/event 按 scope）。
@@ -378,6 +413,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // 否则重开一个已在跑的会话时，轮询兜底会被上一轮留下的标记挡掉，
     // 停止按钮又不出现了。
     statusFromEvent.delete(sessionID)
+    // 空手计数同理：重进会话等于重新开始观察，不继承上次留下的次数
+    missingFromTable.delete(sessionID)
     writeLocal(LAST_SCOPE_KEY, scopeID)
     writeLocal(LAST_SESSION_KEY, sessionID)
 
@@ -718,6 +755,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   reset: () => {
     generation += 1
     closeSource()
+    // 模块级缓存不随 set({}) 重置，这里显式清掉，免得跨视图残留
+    statusFromEvent.clear()
+    missingFromTable.clear()
     set({
       sessions: [],
       sessionsByScope: {},
