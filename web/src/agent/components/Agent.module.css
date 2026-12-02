@@ -461,6 +461,57 @@
   padding-bottom: 24px;
 }
 
+
+/* 可视化卡片：agent 用 render 画出来的图表，沙箱画布承载，边界同工具卡 */
+.visual {
+  margin: 0 0 8px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.visualHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.visualTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.visualToggle {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+}
+
+.visualFrame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: #fff;
+}
+
 /* 用户气泡与 UserMessage.module.css 的 .bubble 同一套外观 */
 .bubble {
   max-width: calc(100% - 88px);

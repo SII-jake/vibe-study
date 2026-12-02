@@ -5,9 +5,10 @@
  * 原文。这里刻意不做美化（不转 Markdown、不截断字段），因为用户要看的是 agent
  * 实际拿到了什么、回了什么。
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
+import { useTheme, type Theme } from '../../app/theme.js'
 import { Markdown } from '../../components/markdown/Markdown.js'
 import { describeReasoningView, describeToolState } from '../parts.js'
 import { describeAttachment } from '../attachments.js'
@@ -116,6 +117,143 @@ export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
   )
 }
 
+
+/** render 工具在 CLI 侧产出的是宿主渲染的可视化卡片；本视图用沙箱画布承接。 */
+const RENDER_TOOL = 'render'
+
+const VISUAL_VARS_LIGHT = [
+  '--render-text-base:#1f2329',
+  '--render-text-strong:#0f1114',
+  '--render-text-weak:#6b7280',
+  '--render-text-interactive-base:#2563eb',
+  '--render-background-base:#ffffff',
+  '--render-surface-base:#f7f8fa',
+  '--render-inset-base:#f1f3f6',
+  '--render-border-base:#d8dce3',
+  '--render-border-weak-base:#ebeef2',
+  '--render-chart-series-1:#3b82f6',
+  '--render-chart-series-2:#10b981',
+  '--render-chart-series-3:#f59e0b',
+  '--render-chart-series-4:#8b5cf6',
+  '--render-chart-series-5:#ec4899',
+  '--render-chart-series-6:#06b6d4',
+  '--render-motion-duration-fast:120ms',
+].join(';')
+
+const VISUAL_VARS_DARK = [
+  '--render-text-base:#e5e7eb',
+  '--render-text-strong:#f9fafb',
+  '--render-text-weak:#9ca3af',
+  '--render-text-interactive-base:#60a5fa',
+  '--render-background-base:#0f1115',
+  '--render-surface-base:#161a20',
+  '--render-inset-base:#1d222a',
+  '--render-border-base:#2c333d',
+  '--render-border-weak-base:#232932',
+  '--render-chart-series-1:#60a5fa',
+  '--render-chart-series-2:#34d399',
+  '--render-chart-series-3:#fbbf24',
+  '--render-chart-series-4:#a78bfa',
+  '--render-chart-series-5:#f472b6',
+  '--render-chart-series-6:#22d3ee',
+  '--render-motion-duration-fast:120ms',
+].join(';')
+
+/** 取出可视化卡片的正文与标题；不是 render 或没给 html 时返回空串。 */
+const visualInput = (part: AgentToolPart): { html: string; title: string } => {
+  const raw = 'input' in part.state ? part.state.input : undefined
+  const record = (typeof raw === 'object' && raw !== null ? raw : {}) as {
+    html?: unknown
+    artifactTitle?: unknown
+  }
+  return {
+    html: typeof record.html === 'string' ? record.html : '',
+    title: typeof record.artifactTitle === 'string' ? record.artifactTitle : '',
+  }
+}
+
+/**
+ * 把可视化 HTML 包成一份自足文档：补上宿主平时注入的 --render-* 变量，
+ * 并把内容高度报回面板（画布不能自己长高，得靠这条消息）。
+ */
+const visualDoc = (html: string, theme: Theme): string => `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+:root{${theme === 'dark' ? VISUAL_VARS_DARK : VISUAL_VARS_LIGHT}}
+html,body{margin:0;padding:0;background:var(--render-background-base);color:var(--render-text-base);
+font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;}
+body{padding:12px;}
+</style></head><body>${html}
+<script>
+(function(){
+  function report(){
+    try{
+      var h=Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight));
+      parent.postMessage({type:'agent-visual-height',height:h},'*');
+    }catch(e){}
+  }
+  window.addEventListener('load',report);
+  if(window.ResizeObserver){new ResizeObserver(report).observe(document.documentElement);}
+  setTimeout(report,150);setTimeout(report,700);
+})();
+<\/script>
+</body></html>`
+
+/**
+ * 可视化卡片：标题条 + 沙箱画布。
+ *
+ * 画布用 sandbox="allow-scripts" 且刻意不给 allow-same-origin：图表里的脚本要能跑
+ * 才有交互，但它不该碰得到应用的 DOM、存储与登录态。
+ */
+export const PartVisual = ({ part }: { part: AgentToolPart }) => {
+  const t = useTranslate()
+  const theme = useTheme()
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(420)
+  const [raw, setRaw] = useState(false)
+  const { html, title } = visualInput(part)
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return
+      const data = event.data as { type?: unknown; height?: unknown } | null
+      if (!data || data.type !== 'agent-visual-height') return
+      if (typeof data.height === 'number' && Number.isFinite(data.height)) {
+        setHeight(Math.min(Math.max(Math.ceil(data.height), 160), 6000))
+      }
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+
+  if (html.trim() === '') return null
+  const heading = title || part.workBrief || t('agentVisualTitle')
+
+  return (
+    <div className={styles.visual}>
+      <div className={styles.visualHead}>
+        <span className={styles.visualTitle}>{heading}</span>
+        <button type="button" className={styles.visualToggle} onClick={() => setRaw(!raw)}>
+          {raw ? t('agentVisualShowChart') : t('agentVisualShowRaw')}
+        </button>
+      </div>
+      {raw ? (
+        <pre className={styles.toolPre}>{show('input' in part.state ? part.state.input : '')}</pre>
+      ) : (
+        <iframe
+          ref={frameRef}
+          className={styles.visualFrame}
+          title={heading}
+          sandbox="allow-scripts"
+          srcDoc={visualDoc(html, theme)}
+          style={{ height: `${height}px` }}
+        />
+      )}
+    </div>
+  )
+}
+
 export const PartTool = ({ part }: { part: AgentToolPart }) => {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
@@ -132,6 +270,11 @@ export const PartTool = ({ part }: { part: AgentToolPart }) => {
           : view.key === 'running'
             ? t('agentToolRunning')
             : t('agentToolPrepare')
+
+  // render 产出的是可视化卡片：直接画出来，别让人对着 JSON 想象图长什么样
+  if (part.tool === RENDER_TOOL && visualInput(part).html.trim() !== '') {
+    return <PartVisual part={part} />
+  }
 
   const input = 'input' in part.state ? part.state.input : undefined
   const output =
