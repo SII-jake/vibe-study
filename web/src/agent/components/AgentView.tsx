@@ -46,10 +46,8 @@ export const AgentView = () => {
   const sessions = useAgentStore((state) => state.sessions)
   const connectivity = useAgentStore((state) => state.connectivity)
   const error = useAgentStore((state) => state.error)
-  const openScope = useAgentStore((state) => state.openScope)
   const newSession = useAgentStore((state) => state.newSession)
   const reset = useAgentStore((state) => state.reset)
-  const closeSession = useAgentStore((state) => state.closeSession)
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
@@ -201,10 +199,9 @@ export const AgentView = () => {
                 void newSession(scope)
                 closeMobileSider()
               }}
-              onPickProject={(scope) => {
-                // 关会话必须连草稿一起清：否则切换到别的项目后仍停在"可发首条"的草稿态
-                closeSession()
-                void openScope(scope)
+              onNewSessionInProject={(scope) => {
+                // 在指定项目下开新对话：点项目行右侧那个加号
+                void newSession(scope)
                 closeMobileSider()
               }}
             />
@@ -221,9 +218,8 @@ export const AgentView = () => {
             onNewSession={(scope) => {
               void newSession(scope)
             }}
-            onPickProject={(scope) => {
-              closeSession()
-              void openScope(scope)
+            onNewSessionInProject={(scope) => {
+              void newSession(scope)
             }}
           />
         ) : null}

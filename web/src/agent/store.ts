@@ -60,6 +60,14 @@ export type AgentState = {
   /** 当前选中项目下的会话 */
   sessions: AgentSessionSummary[]
   sessionsLoading: boolean
+  /**
+   * 按项目缓存的会话列表，键是 scopeID。
+   *
+   * 侧栏要能一个个展开看项目下的会话，而"展开"不该改动当前选中项目——
+   * 复用 openScope 会把 scopeID 一起换掉，正在写的草稿就跟着换了归属。
+   * 所以另存一份缓存，展开只是读，不动当前上下文。
+   */
+  sessionsByScope: Record<string, AgentSessionSummary[]>
 
   /** 当前项目与当前会话 */
   scopeID: string
@@ -108,6 +116,8 @@ export type AgentState = {
   /** 拉一次跨项目状态表；失败保留旧值，避免侧栏闪成"全空闲" */
   loadStatus: () => Promise<void>
   openScope: (scopeID: string) => Promise<void>
+  /** 只拉某个项目的会话列表填进缓存，不动当前项目/会话（侧栏展开用） */
+  loadProjectSessions: (scopeID: string) => Promise<void>
   openSession: (sessionID: string, scopeID: string) => Promise<void>
   newSession: (scopeID: string) => Promise<string | null>
   /**
@@ -164,6 +174,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   sessionStatus: {},
   sessions: [],
   sessionsLoading: false,
+  sessionsByScope: {},
   scopeID: '',
   sessionID: '',
   draft: false,
@@ -337,12 +348,26 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     void get().loadAgents(scopeID)
     try {
       const sessions = await api.listSessions(scopeID)
-      set({ sessions, sessionsLoading: false })
+      set({
+        sessions,
+        sessionsLoading: false,
+        sessionsByScope: { ...get().sessionsByScope, [scopeID]: sessions },
+      })
     } catch (cause) {
       set({
         sessionsLoading: false,
         error: cause instanceof Error ? cause.message : String(cause),
       })
+    }
+  },
+
+  loadProjectSessions: async (scopeID) => {
+    if (scopeID === '') return
+    try {
+      const sessions = await api.listSessions(scopeID)
+      set({ sessionsByScope: { ...get().sessionsByScope, [scopeID]: sessions } })
+    } catch (cause) {
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
     }
   },
 
@@ -361,6 +386,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const state = get()
     const summary =
       state.sessions.find((item) => item.id === sessionID) ??
+      state.sessionsByScope[scopeID]?.find((item) => item.id === sessionID) ??
       state.recent.find((item) => item.id === sessionID)
     const selected = summary?.modelSelection?.selected?.model
     /**
@@ -694,6 +720,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     closeSource()
     set({
       sessions: [],
+      sessionsByScope: {},
       models: [],
       currentModel: null,
       workspace: null,

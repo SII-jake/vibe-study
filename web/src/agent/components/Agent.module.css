@@ -63,14 +63,28 @@
   min-height: 0;
 }
 
-/* 项目：分组标题式的一行，不带缩进，和下面的会话明显分层 */
-.projectRow {
+/* 项目：一行里放「展开开关」与「在此项目下新建」，两者分开点 */
+.projectLine {
   display: flex;
   align-items: center;
   box-sizing: border-box;
   width: 100%;
   margin-top: 2px;
-  padding: 7px 10px;
+  border-radius: 8px;
+}
+
+.projectLine:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+/* 点名字只展开/收起会话列表，所以这一行是开关而不是"切项目" */
+.projectRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 7px 4px 7px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -79,8 +93,46 @@
   cursor: pointer;
 }
 
-.projectRow:hover {
+.projectChevron {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* 新建按钮：平时淡一些，hover 到整行才显现，免得一行里两个焦点打起来 */
+.projectNew {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.projectLine:hover .projectNew,
+.projectNew:focus-visible {
+  opacity: 1;
+}
+
+.projectNew:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* 触屏没有 hover，按钮必须常显，否则等于没有入口 */
+@media (hover: none) {
+  .projectNew {
+    opacity: 1;
+  }
 }
 
 .projectRowActive .projectName {

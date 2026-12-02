@@ -183,6 +183,7 @@ export const zh = {
   agentNoProjects: '没有可用项目。确认内网主机在线后重试。',
   agentPickProjectHint: '先选一个项目，就能开新对话了。',
   agentNoSessions: '这个项目还没有会话',
+  agentNewSessionInProject: '在「{name}」下新建对话',
   agentEmptyHint: '让它做点什么，比如下载一个仓库看看结构。',
   agentPlaceholderChat: '说说要它做什么…',
   agentSending: '发送中',

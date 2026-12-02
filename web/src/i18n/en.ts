@@ -194,6 +194,7 @@ export const en = {
   agentNoProjects: 'No projects available. Check that the host is online.',
   agentPickProjectHint: 'Pick a project to start a new chat.',
   agentNoSessions: 'No sessions in this project yet',
+  agentNewSessionInProject: 'New chat in “{name}”',
   agentEmptyHint: 'Ask it to do something, e.g. clone a repo and inspect it.',
   agentPlaceholderChat: 'Tell it what to do…',
   agentSending: 'Sending',

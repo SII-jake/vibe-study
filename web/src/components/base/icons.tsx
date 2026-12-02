@@ -16,6 +16,16 @@ export const IconChevronDownOutline14 = () => (
   </svg>
 )
 
+/** 加号：项目行右侧的「在此项目下新建对话」 */
+export const IconPlusOutline14 = () => (
+  <svg width={14} height={14} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M6.5 2.5V6.5H2.5V7.5H6.5V11.5H7.5V7.5H11.5V6.5H7.5V2.5H6.5Z"
+      fill="currentColor"
+    />
+  </svg>
+)
+
 export const IconChevronRightOutline14 = () => (
   <svg width={14} height={14} viewBox="0 0 14 14" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
