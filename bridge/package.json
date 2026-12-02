@@ -1,0 +1,17 @@
+{
+  "name": "synergy-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "server": "bun src/server.ts",
+    "worker": "bun src/worker.ts",
+    "test": "bun test/e2e.ts",
+    "server:node": "node src/server.mjs",
+    "test:node": "bun test/e2e-node.ts",
+    "test:abort": "bun test/e2e-abort.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -2,6 +2,25 @@
 
 新条目加在本节最上方。
 
+## 隧道 worker 的 GET 请求没有 abort 收据，SSE 每断一次漏一条上游连接
+
+- 症状：手机端 Agent 整体不可用。nginx 正常收到请求、vibe-study 后端 `/api/app-version`
+  也回 200，但所有 `/api/agent/*` 卡到超时；重启隧道 worker 后立刻恢复，所以看着像"偶发"。
+- 根因：`bridge/src/worker.ts` 里 GET 请求在 `fetch` **之前**就把自己的登记从 `inflight`
+  删掉了（`if (!hasBody) dropStream(frame.id)`）。那张表既是请求体流、也是 **abort 收据**：
+  删掉之后，server 端在客户端断开时发来的 `{t:"abort"}` 帧查不到条目，`abort()` 从不执行。
+  SSE 正是 GET，客户端每断一次就漏一条到上游 4096 的连接，攒满 256 条把连接池占死，
+  之后所有请求都排在等空闲连接 —— 表现就是"请求到了、永远不返回"。
+- 定位手法：`/healthz` 能秒回但真实请求 8s/20s 超时（healthz 在本地直接应答、不过隧道）；
+  worker 到上游的连接数恰好卡在 256 条、发请求不新建；再连开 5 个 SSE 各 2 秒后断开，
+  连接数 1 → 5 只涨不回收，即坐实泄漏。
+- 做法：GET/HEAD 也保留 abort 收据（`body` 置 null，不再整个删除），`finally` 统一摘除，
+  被 abort 的交换不再往隧道回 502。回归用 `bridge/test/e2e-abort.ts`：
+  断言"上游还开着几条流"而不是数 socket（keep-alive 会让 socket 数量抖动）。
+  已验证该用例在修复前会红（残留 1 → 6），修复后退出码 0。
+- 推广口径：**登记表里存的不只是数据，还可能是取消/清理的凭据**；"这次用不到它"不等于
+  可以提前移除条目。凡是流式转发，都要能回答"客户端断开时，谁去取消上游"。
+
 ## 引入第二套构建器时，dist 共享目录的"清场默认值"会烧掉旁路资产
 
 - 症状：rspack 首次构建后，`dist/app/` 里 OTA 分发的 APK、`server-version.json`、`.release-seq` 全部消失，`/api/app-version` 只能回退到壳版本。
