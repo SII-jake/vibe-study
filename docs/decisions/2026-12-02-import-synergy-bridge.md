@@ -56,7 +56,7 @@ socket 数量受 keep-alive 影响不稳定，而"上游这条流有没有被取
 
 ## 遗留问题
 
-- **现网已切到 `bridge/`，但两份旧副本目录仍留在磁盘上**。切换方式是让两端启动器
+- **现网已切到 `bridge/`，两份旧副本目录已删除**。切换方式是让两端启动器
   `cd` 进仓库再跑，而不是改 `package.json` 里的相对路径：
   - VPS：`~/.config/synergy-bridge/start_service.sh`（tmux 会话 `bridge`）——
     注入 nvm 的 node 到 PATH → `cd ~/workspace/vibe-study/bridge` → 循环 `node src/server.mjs`。
@@ -67,7 +67,10 @@ socket 数量受 keep-alive 影响不稳定，而"上游这条流有没有被取
   脚本留在里面会被冲掉；token 单独放 `~/.config/synergy-bridge/env`（权限 600），
   不进 git、不进 `package.json`。
 
-  `~/workspace/synergy-bridge`（VPS）与 `/mnt/local-disk/yjzhou/synergy-bridge`（内网）
-  已无任何进程引用，但没有删除——删除不可逆，留给人决定。
+  旧的 `~/workspace/synergy-bridge`（VPS）与 `/mnt/local-disk/yjzhou/synergy-bridge`（内网）
+  已在确认无进程引用、无 rc/crontab/systemd 指向、且仓库内容完整后删除；
+  内网那条路径与 `~/workspace/synergy-bridge` 是同一目录（`~/workspace` 软链到
+  `/mnt/local-disk/yjzhou`），删一次即两边同时消失。旧副本里的 `start_service.sh`
+  带着 token 明文，一并随之删除；token 现只存于 `~/.config/synergy-bridge/env`。
 - bridge 没有纳入本仓库的 typecheck 门（`web/tsconfig.json` 只覆盖 `web/`）。
   Bun 运行时不做类型检查，类型错误只能靠测试暴露。
