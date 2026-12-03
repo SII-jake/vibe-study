@@ -33,6 +33,21 @@
   color: #fff;
 }
 
+/* 按钮要压在 0.82 的黑遮罩上，必须自己把颜色改成白色。
+   只给容器写 color:#fff 不够：IconButton 的 primary 直接给按钮设了
+   --dsw-alias-label-primary（浅色主题下是 rgb(15,17,21)），继承被它盖掉，
+   结果就是一个深色图标压在黑底上——真机上表现为"根本没有下载按钮"
+   （用户 2026-12-03）。特异性 .actionsOnDark button 高于 .primary，能覆盖。
+   只改预览层，不动 IconButton 的 primary 语义：别处它都用在浅色底上。 */
+.actionsOnDark button {
+  color: #fff;
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.actionsOnDark button:active:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.3);
+}
+
 /* 原尺寸查看：遮罩内可双向滚动，图片不给 max-width/max-height 收窄 */
 .overlayImageActual {
   overflow: auto;
