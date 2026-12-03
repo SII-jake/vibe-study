@@ -59,6 +59,17 @@ let lastPointerTarget: Element | null = null
  * 系统菜单会在正文区重新漏出；以选区所在元素为准，覆盖焦点口径。
  */
 function editableContextNow(): boolean {
+  /**
+   * 按下的元素先判，而且必须放在最前面（用户 2026-12-03：两个输入框都弹不出菜单）。
+   *
+   * 原来把「存在非折叠选区」放在最前面并直接 return，于是页面上只要残留一段正文选区，
+   * 后续任何操作都按那段选区判定——输入框内部的选区不会出现在 window.getSelection()
+   * 里，抓到的是残留选区，于是输入框被连带判成禁区，粘贴菜单被壳 finish 掉。
+   *
+   * 手指按下的地方最可信：长按的 ActionMode 一定在 pointerdown 之后启动。
+   */
+  if (isEditableElement(lastPointerTarget) || isSelectableTextElement(lastPointerTarget)) return true
+  // 没按过可放行的地方，才看选区：覆盖「输入框还持焦、但用户已经长按正文」的情况
   const selection = window.getSelection()
   if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
     const anchor = selection.anchorNode
@@ -67,10 +78,8 @@ function editableContextNow(): boolean {
       return isEditableElement(el) || isSelectableTextElement(el)
     }
   }
-  if (isEditableElement(document.activeElement)) return true
-  if (isSelectableTextElement(document.activeElement)) return true
-  if (isEditableElement(lastPointerTarget)) return true
-  return isSelectableTextElement(lastPointerTarget)
+  // 最后才看焦点：键盘唤起菜单，或还没按过任何地方
+  return isEditableElement(document.activeElement) || isSelectableTextElement(document.activeElement)
 }
 
 /** 把当前上下文推给原生层；桥不存在时静默。值没变就不重复过桥。 */

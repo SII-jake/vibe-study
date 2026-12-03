@@ -202,9 +202,15 @@ const Input = ({
           value={text}
           onChange={(event) => setText(event.target.value)}
           onMouseDown={(event) => {
-            // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
+            /**
+             * 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
+             *
+             * 绝不能 preventDefault：在 Android WebView 里它会连带取消默认的
+             * 光标定位与长按选区，系统「粘贴/全选」菜单根本起不来
+             * （用户 2026-12-03：输入框里复制粘贴全废）。focus({preventScroll:true})
+             * 本身已能避免滚动，不需要再挡默认行为。
+             */
             if (isMobile && event.button === 0 && document.activeElement !== event.currentTarget) {
-              event.preventDefault()
               event.currentTarget.focus({ preventScroll: true })
             }
           }}
