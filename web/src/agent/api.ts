@@ -191,6 +191,79 @@ export const setSessionModel = (
     },
   )
 
+/** 一条可用的斜杠命令（上游 /command 的精简结果）。 */
+export type AgentCommand = { name: string; description: string }
+
+/**
+ * 可用命令清单。
+ *
+ * 按项目取：上游把内置命令与项目 .synergy/command 合在一起给，
+ * 所以清单会随打开的项目变，不能缓存成全局常量。
+ */
+export const listCommands = async (scopeID: string): Promise<AgentCommand[]> => {
+  const payload = await requestJson<unknown>(`/api/agent/commands?scopeID=${encodeURIComponent(scopeID)}`)
+  // 上游异常或代理出错可能回 null/对象，不能直接当数组用
+  if (!Array.isArray(payload)) return []
+  return payload.flatMap((item) => {
+    const record = (typeof item === 'object' && item !== null ? item : {}) as {
+      name?: unknown
+      description?: unknown
+    }
+    if (typeof record.name !== 'string' || record.name === '') return []
+    return [
+      {
+        name: record.name,
+        description: typeof record.description === 'string' ? record.description : '',
+      },
+    ]
+  })
+}
+
+/**
+ * 压缩会话历史（对应输入框的 /compact）。
+ *
+ * 它不是注册命令，上游 ACP 层同样是特事特办直接调 summarize，
+ * 所以走独立接口，并且必须带会话当前模型——上游靠它跑这次压缩。
+ */
+export const summarizeSession = async (
+  sessionID: string,
+  scopeID: string,
+  model: { providerID: string; modelID: string },
+): Promise<void> => {
+  const response = await fetch(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/summarize?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model }),
+    },
+  )
+  if (!response.ok) throw new Error(await readError(response))
+}
+
+/**
+ * 执行一条命令。
+ *
+ * 上游回 204 且没有正文（真正执行是异步的，结果走 SSE），所以这里不解析 JSON，
+ * 只判状态码——套 requestJson 会在空体上抛"请求失败"。
+ */
+export const runCommand = async (
+  sessionID: string,
+  scopeID: string,
+  command: string,
+  args: string,
+): Promise<void> => {
+  const response = await fetch(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/command?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command, arguments: args }),
+    },
+  )
+  if (!response.ok) throw new Error(await readError(response))
+}
+
 /** 读工作区文件：正文里的相对链接靠它取内容。 */
 export const readWorkspaceFile = (
   scopeID: string,

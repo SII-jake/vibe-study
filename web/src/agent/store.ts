@@ -7,9 +7,11 @@
 import { create } from 'zustand'
 
 import * as api from './api.js'
+import { translate } from '../i18n/index.js'
+import { pickSlashCommands } from './slash.js'
 import { subscribeAgentEvents, type AgentEventSource } from './events.js'
 import { applyAgentEvent, createAgentSessionState, type AgentSessionState } from './parts.js'
-import type { AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
+import type { AgentCommand, AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
 import { resolveAgentChoice } from './parts.js'
 import { buildMessageParts, type DraftAttachment } from './attachments.js'
 import type { AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
@@ -109,6 +111,11 @@ export type AgentState = {
   loadModels: (scopeID: string, query?: string) => Promise<void>
   setModel: (model: { providerID: string; modelID: string }) => Promise<boolean>
   loadAgents: (scopeID: string) => Promise<void>
+  /** 可用的斜杠命令：内置命令 + 当前项目 .synergy/command，随项目变 */
+  commands: AgentCommand[]
+  loadCommands: (scopeID: string) => Promise<void>
+  /** 执行一条命令；没有真实会话（草稿态）时不执行，返回 false */
+  runCommand: (name: string, args: string) => Promise<boolean>
   setAgent: (name: string) => void
   loadProfiles: () => Promise<void>
   setProfile: (profileID: string) => Promise<boolean>
@@ -203,6 +210,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   attachmentsUploading: false,
   profiles: [],
   currentProfile: '',
+  commands: [],
   error: null,
   connectivity: 'unknown',
 
@@ -347,6 +355,49 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }
   },
 
+  loadCommands: async (scopeID) => {
+    try {
+      const listed = await api.listCommands(scopeID)
+      // 上游 /command 不含内置的 compact（ACP 层特事特办直调 summarize），由客户端补上；
+      // 同时只保留几条常用的——上游会把项目里 14 条全给回来，全铺进手机小菜单反而难找
+      const commands = pickSlashCommands(listed, {
+        name: 'compact',
+        description: translate('agentCommandCompact'),
+      })
+      set({ commands })
+    } catch (cause) {
+      // 命令清单拉不到不能挡住发消息：留空清单，输入框按普通文本发
+      set({ commands: [], error: cause instanceof Error ? cause.message : String(cause) })
+    }
+  },
+
+  runCommand: async (name, args) => {
+    const { sessionID, scopeID, draft } = get()
+    // 命令作用于会话本身；草稿态还没有会话，先让用户发第一条消息
+    if (sessionID === '' || draft) return false
+    try {
+      if (name === 'compact') {
+        // 压缩不是注册命令，走 summarize，且必须带会话当前模型
+        const model = get().currentModel
+        if (!model) {
+          set({ error: translate('agentCommandCompactNoModel') })
+          return false
+        }
+        await api.summarizeSession(sessionID, scopeID, model)
+      } else {
+        await api.runCommand(sessionID, scopeID, name, args)
+      }
+      // 命令已发出，这条会话的草稿可以清掉
+      const drafts = { ...get().drafts }
+      delete drafts[sessionID]
+      set({ drafts })
+      return true
+    } catch (cause) {
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
+      return false
+    }
+  },
+
   setAgent: (name) => set({ currentAgent: name }),
 
   loadProfiles: async () => {
@@ -381,6 +432,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     set({ scopeID, sessionsLoading: true })
     // agent 清单按项目取（上游 /agent 认 scopeID），换项目要跟着刷新
     void get().loadAgents(scopeID)
+    // 命令清单同理：项目自定义命令来自项目自己的 .synergy/command
+    void get().loadCommands(scopeID)
     try {
       const sessions = await api.listSessions(scopeID)
       set({
@@ -417,6 +470,9 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     missingFromTable.delete(sessionID)
     writeLocal(LAST_SCOPE_KEY, scopeID)
     writeLocal(LAST_SESSION_KEY, sessionID)
+    // 命令清单跟着会话所属项目走。只在 openScope 里加载会漏：从「最近」或
+    // 直接进会话时不经过 openScope，输入框的斜杠菜单就是空的（真机复现 2026-12-03）
+    void get().loadCommands(scopeID)
 
     // 先从列表带一个初值（列表可能没有 modelSelection），再从详情补准。
     // 两处都查：从「最近」进来时会话属于别的项目，不在当前项目的 sessions 里。

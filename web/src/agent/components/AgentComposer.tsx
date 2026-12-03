@@ -18,6 +18,7 @@ import { draftKeyOf, useAgentStore } from '../store.js'
 import { Picker } from './Picker.js'
 import { openPreview } from '../../components/preview/previewState.js'
 import { resolveAgentChoice } from '../parts.js'
+import { filterSlashCommands, parseSlashCommand, slashQuery } from '../slash.js'
 import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
 
@@ -49,11 +50,34 @@ export const AgentComposer = () => {
   const scopeID = useAgentStore((state) => state.scopeID)
   const newSession = useAgentStore((state) => state.newSession)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const commands = useAgentStore((state) => state.commands)
+  const runCommand = useAgentStore((state) => state.runCommand)
+  const [active, setActive] = useState(0)
+  // 记住按下 Esc 时的前缀：文本再变（前缀不同）就重新弹出来。
+  // 初值必须是 null——空串是「刚敲下斜杠」的合法前缀，兼作哨兵会把菜单直接判成已关闭
+  const [dismissed, setDismissed] = useState<string | null>(null)
 
   // 草稿按会话取：切到别的会话时这里自然换成那一份，不会把文字带过去
   const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
   const text = draftKey === '' ? '' : drafts[draftKey]?.text ?? ''
   const attachments = draftKey === '' ? [] : drafts[draftKey]?.attachments ?? []
+
+  const query = slashQuery(text)
+  // 命令都作用于会话本身：草稿态还没有会话，菜单不弹，避免点了必然失败
+  const matches = query === null || sessionID === '' ? [] : filterSlashCommands(commands, query)
+  const menuOpen = query !== null && sessionID !== '' && query !== dismissed && matches.length > 0
+  const activeIndex = Math.min(active, Math.max(matches.length - 1, 0))
+  const commandNames = new Set(commands.map((item) => item.name))
+
+  const accept = (index: number) => {
+    const item = matches[index]
+    if (!item) return
+    // 只补到「命令名 + 空格」：要带参数的命令还得由用户接着打
+    setDraftText(`/${item.name} `)
+    setActive(0)
+    inputRef.current?.focus()
+  }
 
   // 草稿态（点了新建但还没发消息）必须能输入，否则永远发不出第一条
   const disabled = sessionID === '' && !draft
@@ -65,8 +89,15 @@ export const AgentComposer = () => {
 
   const submit = async () => {
     if (disabled || !ready || !canSend || pending) return
+    const parsed = sessionID === '' ? null : parseSlashCommand(text, commandNames)
     setPending(true)
-    await send(text, attachments)
+    if (parsed) {
+      // 已经注册的命令走命令接口（上游 204 异步执行），不当普通消息发
+      await runCommand(parsed.name, parsed.args)
+    } else {
+      // 不认识的斜杠文本照常发出去：至少能拿到一句回复，比静默失败好
+      await send(text, attachments)
+    }
     setPending(false)
   }
 
@@ -131,21 +162,78 @@ export const AgentComposer = () => {
             ) : null}
           </div>
         ) : null}
+        {menuOpen ? (
+          <div className={styles.commandMenu} role="listbox" aria-label={t('agentCommands')}>
+            {matches.map((item, index) => (
+              <button
+                key={item.name}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                className={styles.commandItem}
+                data-active={index === activeIndex ? 'true' : 'false'}
+                // 用 mousedown：blur 先于 click，等到 click 时选区已经没了，
+                // 点在菜单上会被当成"点走焦点"而丢掉刚打的斜杠
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  accept(index)
+                }}
+              >
+                <span className={styles.commandName}>/{item.name}</span>
+                {item.description !== '' ? (
+                  <span className={styles.commandDesc}>{item.description}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className={styles.composerMain}>
           <textarea
-          className={styles.composerInput}
-        rows={1}
-        placeholder={t('agentPlaceholderChat')}
-        value={text}
-        disabled={disabled}
-        onChange={(event) => setDraftText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault()
-            void submit()
-          }
-        }}
-      />
+            ref={inputRef}
+            className={styles.composerInput}
+            rows={1}
+            placeholder={t('agentPlaceholderChat')}
+            value={text}
+            disabled={disabled}
+            onChange={(event) => setDraftText(event.target.value)}
+            onKeyDown={(event) => {
+              if (menuOpen) {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setActive((activeIndex + 1) % matches.length)
+                  return
+                }
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setActive((activeIndex - 1 + matches.length) % matches.length)
+                  return
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setDismissed(query)
+                  return
+                }
+                if (event.key === 'Tab' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  accept(activeIndex)
+                  return
+                }
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  // 名字已经打全就当成"发送"，不必先选中再按第二次回车
+                  const exact = query !== null && matches.some((item) => item.name === query.toLowerCase())
+                  if (!exact) {
+                    event.preventDefault()
+                    accept(activeIndex)
+                    return
+                  }
+                }
+              }
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                void submit()
+              }
+            }}
+          />
         </div>
         {/* 与 Synergy 同构：选择器收在胶囊内部下沿，只影响"下一条消息怎么跑" */}
         <div className={styles.composerFoot}>

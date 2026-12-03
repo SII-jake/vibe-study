@@ -457,6 +457,67 @@ const ROUTES = [
     }),
   },
   {
+    // 可用命令清单：上游按 directory 合并内置命令与项目 .synergy/command。
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'commands' ? {} : null),
+    rewrite: (_m, { query }) => ({ path: '/command', query: queryOf(query, SCOPE_KEYS) }),
+    // 只给界面要的两个字段：hints/surfaces/kind 是宿主内部细节，不往手机上带
+    transformResponse: (list) =>
+      Array.isArray(list)
+        ? list
+            .filter(
+              (item) =>
+                item &&
+                typeof item.name === 'string' &&
+                item.name !== '' &&
+                item.promptVisible !== false,
+            )
+            .map((item) => ({
+              name: item.name,
+              description: typeof item.description === 'string' ? item.description : '',
+            }))
+        : list,
+  },
+  {
+    // 压缩会话历史。/compact 不是注册命令（上游 ACP 层也是特事特办直调 summarize），
+    // 所以走这条独立路由，必须带上会话当前模型。
+    method: 'POST',
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'summarize'
+        ? { sessionID: parts[1] }
+        : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/summarize`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+    transformBody: (body) => {
+      const model = body && typeof body.model === 'object' && body.model !== null ? body.model : null
+      const providerID = model && typeof model.providerID === 'string' ? model.providerID : ''
+      const modelID = model && typeof model.modelID === 'string' ? model.modelID : ''
+      if (providerID === '' || modelID === '') return { invalid: '缺少模型信息，无法压缩会话' }
+      return { providerID, modelID, auto: false }
+    },
+  },
+  {
+    // 执行一条命令（/compact 等）。上游 204 立即返回，真正的执行是异步的。
+    method: 'POST',
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'command'
+        ? { sessionID: parts[1] }
+        : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/command`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+    // 只认命令名与参数：model/agent/parts 由上游按会话现状取，不让客户端替它决定
+    transformBody: (body) => {
+      const command = body && typeof body.command === 'string' ? body.command.trim() : ''
+      if (command === '') return { invalid: '命令名不能为空' }
+      const args = body && typeof body.arguments === 'string' ? body.arguments : ''
+      return { command, arguments: args }
+    },
+  },
+  {
     method: 'GET',
     match: (parts) => (parts.length === 1 && parts[0] === 'events' ? {} : null),
     rewrite: (_m, { query }) => ({ path: '/event', query: queryOf(query, SCOPE_KEYS) }),
