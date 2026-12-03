@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { useTheme, type Theme } from '../../app/theme.js'
+import { useSettings } from '../../services/settings.js'
 import { Markdown } from '../../components/markdown/Markdown.js'
 import { describeReasoningView, describeToolState } from '../parts.js'
 import { describeAttachment } from '../attachments.js'
@@ -121,43 +122,63 @@ export const PartReasoning = ({ part }: { part: AgentReasoningPart }) => {
 /** render 工具在 CLI 侧产出的是宿主渲染的可视化卡片；本视图用沙箱画布承接。 */
 const RENDER_TOOL = 'render'
 
-const VISUAL_VARS_LIGHT = [
-  '--render-text-base:#1f2329',
-  '--render-text-strong:#0f1114',
-  '--render-text-weak:#6b7280',
-  '--render-text-interactive-base:#2563eb',
-  '--render-background-base:#ffffff',
-  '--render-surface-base:#f7f8fa',
-  '--render-inset-base:#f1f3f6',
-  '--render-border-base:#d8dce3',
-  '--render-border-weak-base:#ebeef2',
-  '--render-chart-series-1:#3b82f6',
-  '--render-chart-series-2:#10b981',
-  '--render-chart-series-3:#f59e0b',
-  '--render-chart-series-4:#8b5cf6',
-  '--render-chart-series-5:#ec4899',
-  '--render-chart-series-6:#06b6d4',
-  '--render-motion-duration-fast:120ms',
-].join(';')
+/**
+ * 可视化主题令牌。
+ *
+ * 宿主 applyTheme 的写入口径是 `--render-<key>`，所以这里只存不带前缀的 key，
+ * CSS 与 HostContext.theme 都由同一份数据生成，避免两处各写一遍走偏。
+ */
+const VISUAL_TOKENS: Record<Theme, Record<string, string>> = {
+  light: {
+    'text-base': '#1f2329',
+    'text-strong': '#0f1114',
+    'text-weak': '#6b7280',
+    'text-interactive-base': '#2563eb',
+    'background-base': '#ffffff',
+    'surface-base': '#f7f8fa',
+    'inset-base': '#f1f3f6',
+    'border-base': '#d8dce3',
+    'border-weak-base': '#ebeef2',
+    'chart-series-1': '#3b82f6',
+    'chart-series-2': '#10b981',
+    'chart-series-3': '#f59e0b',
+    'chart-series-4': '#8b5cf6',
+    'chart-series-5': '#ec4899',
+    'chart-series-6': '#06b6d4',
+    'motion-duration-fast': '120ms',
+  },
+  dark: {
+    'text-base': '#e5e7eb',
+    'text-strong': '#f9fafb',
+    'text-weak': '#9ca3af',
+    'text-interactive-base': '#60a5fa',
+    'background-base': '#0f1115',
+    'surface-base': '#161a20',
+    'inset-base': '#1d222a',
+    'border-base': '#2c333d',
+    'border-weak-base': '#232932',
+    'chart-series-1': '#60a5fa',
+    'chart-series-2': '#34d399',
+    'chart-series-3': '#fbbf24',
+    'chart-series-4': '#a78bfa',
+    'chart-series-5': '#f472b6',
+    'chart-series-6': '#22d3ee',
+    'motion-duration-fast': '120ms',
+  },
+}
 
-const VISUAL_VARS_DARK = [
-  '--render-text-base:#e5e7eb',
-  '--render-text-strong:#f9fafb',
-  '--render-text-weak:#9ca3af',
-  '--render-text-interactive-base:#60a5fa',
-  '--render-background-base:#0f1115',
-  '--render-surface-base:#161a20',
-  '--render-inset-base:#1d222a',
-  '--render-border-base:#2c333d',
-  '--render-border-weak-base:#232932',
-  '--render-chart-series-1:#60a5fa',
-  '--render-chart-series-2:#34d399',
-  '--render-chart-series-3:#fbbf24',
-  '--render-chart-series-4:#a78bfa',
-  '--render-chart-series-5:#f472b6',
-  '--render-chart-series-6:#22d3ee',
-  '--render-motion-duration-fast:120ms',
-].join(';')
+/** 宿主内置图标（与 Synergy render/controls.ts 同一份 path 表，命名一致）。 */
+const VISUAL_ICONS: Record<string, string> = {
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  check: 'm5 12 4 4L19 6',
+  close: 'm6 6 12 12M6 18 18 6',
+  left: 'm15 6-6 6 6 6',
+  right: 'm9 6 6 6-6 6',
+  play: 'm8 5 11 7-11 7Z',
+  pause: 'M8 5v14M16 5v14',
+  info: 'M12 11v6M12 7v1',
+}
 
 /** 取出可视化卡片的正文与标题；不是 render 或没给 html 时返回空串。 */
 const visualInput = (part: AgentToolPart): { html: string; title: string } => {
@@ -173,48 +194,115 @@ const visualInput = (part: AgentToolPart): { html: string; title: string } => {
 }
 
 /**
- * 宿主 API 垫片。
+ * 宿主运行时垫片：按 Synergy `render/protocol.ts` 的 RenderRuntime 契约补齐。
  *
- * 可视化片段是写给 Synergy 宿主渲染器的：脚本开头 `await window.synergy.render.ready`，
- * 之后还要 `getHostContext()`（无障碍偏好）与 `setState()`（回写模型状态）。搬进本视图的
- * 沙箱画布后没有这套宿主，脚本在第一行就抛 TypeError，被它自己的 catch 吞掉——图能画出来，
- * 但按钮的监听一个都没绑上，点起来毫无反应。
+ * 可视化片段是写给 Synergy 宿主渲染器的，脚本通常第一行就 `await window.synergy.render.ready`。
+ * 搬进本视图的沙箱画布后没有这套宿主，脚本一开头就抛 TypeError、被它自己的 catch 吞掉——
+ * 图能画出来，但事件监听一个都没绑上，按钮点着没反应（真机反馈 2026-12-02）。
  *
- * 这里给最小等价实现：ready 立即完成、上下文只报 reducedMotion、setState 不落到任何地方
- * （画布是只看不改的展示层，不回写宿主状态）。
+ * 契约是 `EventTarget & { ready, getState, setState, getHostContext, requestFollowUp,
+ * controls, variants, annotate, calendar, icon }`，HostContext 含
+ * `theme/colorScheme/locale/width/reducedMotion/viewMode/active` 七个字段。这里逐项实现，
+ * 其中 controls/variants/calendar 是宿主自绘的面板（需要移植 controls.ts 才有 UI），
+ * 本视图给空实现：图照常显示可交互，只是不出现那几块宿主面板，不会抛错。
  */
-const HOST_SHIM = `<script>
-window.synergy = window.synergy || {};
-window.synergy.render = window.synergy.render || {
-  ready: Promise.resolve(),
-  getHostContext: function () {
+const hostShim = (context: Record<string, unknown>): string => `<script>
+(function () {
+  if (window.synergy && window.synergy.render) return;
+  var CONTEXT = ${JSON.stringify(context)};
+  var ICONS = ${JSON.stringify(VISUAL_ICONS)};
+  var state = { modelContent: {}, uiContent: undefined };
+  var api = new EventTarget();
+  function contextNow() {
+    var next = JSON.parse(JSON.stringify(CONTEXT));
+    next.width = window.innerWidth;
     var q = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    return { reducedMotion: !!(q && q.matches) };
-  },
-  setState: function () { return Promise.resolve(); }
-};
+    next.reducedMotion = !!(q && q.matches);
+    return next;
+  }
+  api.ready = Promise.resolve();
+  api.getState = function () { return JSON.parse(JSON.stringify(state)); };
+  api.setState = function (next) {
+    var json = JSON.stringify(next || {});
+    if (new TextEncoder().encode(json).byteLength > 16 * 1024) {
+      return Promise.reject(new Error('Visual state exceeds 16 KiB.'));
+    }
+    state = JSON.parse(json);
+    api.dispatchEvent(new Event('statechange'));
+    return Promise.resolve();
+  };
+  api.getHostContext = function () { return contextNow(); };
+  api.requestFollowUp = function () { return Promise.resolve(); };
+  api.controls = function () {};
+  api.variants = function () {};
+  api.annotate = function (element, options) {
+    if (!element) return;
+    try {
+      element.setAttribute('data-render-annotation', String((options && options.id) || '').slice(0, 120));
+    } catch (error) {}
+  };
+  api.calendar = function () {};
+  api.icon = function (name) {
+    if (!Object.prototype.hasOwnProperty.call(ICONS, name)) throw new Error('Unknown visual icon.');
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '20');
+    svg.setAttribute('height', '20');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    var path = document.createElementNS(svg.namespaceURI, 'path');
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    return svg;
+  };
+  var root = document.documentElement;
+  var start = contextNow();
+  root.lang = start.locale;
+  root.style.colorScheme = start.colorScheme;
+  for (var key in start.theme) root.style.setProperty('--render-' + key, start.theme[key]);
+  root.dataset.renderActive = 'true';
+  root.dataset.renderReducedMotion = String(start.reducedMotion);
+  root.dataset.renderVersion = 'vibe-study';
+  Object.defineProperty(window, 'synergy', { value: Object.freeze({ render: api }), configurable: false });
+})();
 <\/script>`
 
 /**
- * 把可视化 HTML 包成一份自足文档：补上宿主平时注入的 --render-* 变量与宿主 API 垫片，
- * 并把内容高度报回面板（画布不能自己长高，得靠这条消息）。
+ * 把可视化 HTML 包成一份自足文档：补主题令牌与宿主运行时垫片，
+ * 并按协议用 `{type:'resize'}` 把内容高度报回面板（画布不能自己长高）。
  */
-const visualDoc = (html: string, theme: Theme): string => `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8" />
+const visualDoc = (html: string, theme: Theme, locale: string): string => {
+  const tokens = VISUAL_TOKENS[theme]
+  const vars = Object.entries(tokens)
+    .map(([key, value]) => `--render-${key}:${value}`)
+    .join(';')
+  const context = {
+    theme: tokens,
+    colorScheme: theme,
+    locale,
+    width: 0,
+    reducedMotion: false,
+    viewMode: 'inline',
+    active: true,
+  }
+  return `<!doctype html>
+<html lang="${locale}"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
-:root{${theme === 'dark' ? VISUAL_VARS_DARK : VISUAL_VARS_LIGHT}}
+:root{${vars}}
 html,body{margin:0;padding:0;background:var(--render-background-base);color:var(--render-text-base);
 font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;}
 body{padding:12px;}
 </style>
-${HOST_SHIM}</head><body>${html}
+${hostShim(context)}</head><body>${html}
 <script>
 (function(){
   function report(){
     try{
       var h=Math.ceil(Math.max(document.documentElement.scrollHeight,document.body.scrollHeight));
-      parent.postMessage({type:'agent-visual-height',height:h},'*');
+      parent.postMessage({type:'resize',height:h},'*');
     }catch(e){}
   }
   window.addEventListener('load',report);
@@ -223,6 +311,7 @@ ${HOST_SHIM}</head><body>${html}
 })();
 <\/script>
 </body></html>`
+}
 
 /**
  * 可视化卡片：标题条 + 沙箱画布。
@@ -233,6 +322,7 @@ ${HOST_SHIM}</head><body>${html}
 export const PartVisual = ({ part }: { part: AgentToolPart }) => {
   const t = useTranslate()
   const theme = useTheme()
+  const locale = useSettings((state) => state.locale)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(420)
   const [raw, setRaw] = useState(false)
@@ -242,7 +332,8 @@ export const PartVisual = ({ part }: { part: AgentToolPart }) => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return
       const data = event.data as { type?: unknown; height?: unknown } | null
-      if (!data || data.type !== 'agent-visual-height') return
+      // 协议里帧→宿主的消息类型是 resize（见 render/protocol.ts）
+      if (!data || data.type !== 'resize') return
       if (typeof data.height === 'number' && Number.isFinite(data.height)) {
         setHeight(Math.min(Math.max(Math.ceil(data.height), 160), 6000))
       }
@@ -270,7 +361,7 @@ export const PartVisual = ({ part }: { part: AgentToolPart }) => {
           className={styles.visualFrame}
           title={heading}
           sandbox="allow-scripts"
-          srcDoc={visualDoc(html, theme)}
+          srcDoc={visualDoc(html, theme, locale)}
           style={{ height: `${height}px` }}
         />
       )}

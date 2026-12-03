@@ -86,16 +86,45 @@ describe('render 工具的可视化卡片', () => {
     expect(sandbox, '绝不给同源，否则能碰父页面').not.toContain('allow-same-origin')
   })
 
-  it('画布里补了宿主 API 垫片，脚本才不会在第一行就挂掉', () => {
-    // 可视化片段是写给 Synergy 宿主渲染器的：脚本开头 await window.synergy.render.ready，
-    // 还会调 getHostContext()/setState()。没有这套宿主，脚本抛错被自己的 catch 吞掉，
-    // 图能画出来但按钮一个都点不动——所以垫片必须在。
+  it('画布里的宿主垫片按 Synergy 的 RenderRuntime 契约补齐', () => {
+    // 契约见 synergy packages/ui/src/components/render/protocol.ts：
+    // EventTarget & { ready, getState, setState, getHostContext, requestFollowUp,
+    //                controls, variants, annotate, calendar, icon }
+    // 少任何一个，用到它的图都会在第一行抛错、被自己的 catch 吞掉，按钮全死。
     mount(renderPart())
     const doc = frames()[0]!.getAttribute('srcdoc') ?? ''
-    expect(doc, '要有 window.synergy 垫片').toContain('synergy')
-    expect(doc, 'render.ready 要能被 await').toContain('ready')
-    expect(doc, 'getHostContext 要能调').toContain('getHostContext')
-    expect(doc, 'setState 要能调').toContain('setState')
+    for (const member of [
+      'getState',
+      'setState',
+      'getHostContext',
+      'requestFollowUp',
+      'controls',
+      'variants',
+      'annotate',
+      'calendar',
+      'icon',
+    ]) {
+      expect(doc, `垫片要提供 ${member}`).toContain(member)
+    }
+    expect(doc, '要能 await ready').toContain('ready')
+    expect(doc, '要以 EventTarget 为底（图会 addEventListener）').toContain('new EventTarget()')
+  })
+
+  it('HostContext 七个字段齐，别只报 reducedMotion', () => {
+    // protocol.ts 的 HostContext: theme/colorScheme/locale/width/reducedMotion/viewMode/active
+    mount(renderPart())
+    const doc = frames()[0]!.getAttribute('srcdoc') ?? ''
+    for (const field of ['theme', 'colorScheme', 'locale', 'viewMode', 'active', 'width', 'reducedMotion']) {
+      expect(doc, `HostContext 要有 ${field}`).toContain(field)
+    }
+    expect(doc, '深浅色要真的传进去').toMatch(/"colorScheme":"(light|dark)"/)
+  })
+
+  it('高度回传走协议里的 resize 消息', () => {
+    mount(renderPart())
+    const doc = frames()[0]!.getAttribute('srcdoc') ?? ''
+    expect(doc, '帧→宿主要用 {type:resize}').toContain("type:'resize'")
+    expect(doc, '不要再自造消息类型').not.toContain('agent-visual-height')
   })
 
   it('普通工具不出画布，仍走工具卡', () => {
