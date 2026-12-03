@@ -207,6 +207,7 @@ export const zh = {
   agentVisualShowChart: '看图表',
   agentVisualShowRaw: '看原始数据',
   agentVisualTitle: '可视化',
+  agentVisualFollowUpUnsupported: '当前视图不能代你把改动发给 agent',
   agentQuestion: '需要你确认',
   agentQuestionExpires: '剩余 {time}',
   agentQuestionExpired: '已超时',

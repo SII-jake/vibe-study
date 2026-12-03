@@ -10,6 +10,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useTheme, type Theme } from '../../app/theme.js'
 import { useSettings } from '../../services/settings.js'
+import { showToast } from '../../components/base/toastState.js'
+import { installRenderControls } from '../visual/controls.js'
+import { renderControlsLabels } from '../visual/labels.js'
 import { Markdown } from '../../components/markdown/Markdown.js'
 import { describeReasoningView, describeToolState } from '../parts.js'
 import { describeAttachment } from '../attachments.js'
@@ -145,6 +148,9 @@ const VISUAL_TOKENS: Record<Theme, Record<string, string>> = {
     'chart-series-4': '#8b5cf6',
     'chart-series-5': '#ec4899',
     'chart-series-6': '#06b6d4',
+    'surface-interactive-base': '#e6efff',
+    'surface-raised-base': '#ffffff',
+    'surface-focus': '#cfe0ff',
     'motion-duration-fast': '120ms',
   },
   dark: {
@@ -163,21 +169,11 @@ const VISUAL_TOKENS: Record<Theme, Record<string, string>> = {
     'chart-series-4': '#a78bfa',
     'chart-series-5': '#f472b6',
     'chart-series-6': '#22d3ee',
+    'surface-interactive-base': '#1e2a3d',
+    'surface-raised-base': '#1b2028',
+    'surface-focus': '#26344a',
     'motion-duration-fast': '120ms',
   },
-}
-
-/** 宿主内置图标（与 Synergy render/controls.ts 同一份 path 表，命名一致）。 */
-const VISUAL_ICONS: Record<string, string> = {
-  plus: 'M12 5v14M5 12h14',
-  minus: 'M5 12h14',
-  check: 'm5 12 4 4L19 6',
-  close: 'm6 6 12 12M6 18 18 6',
-  left: 'm15 6-6 6 6 6',
-  right: 'm9 6 6 6-6 6',
-  play: 'm8 5 11 7-11 7Z',
-  pause: 'M8 5v14M16 5v14',
-  info: 'M12 11v6M12 7v1',
 }
 
 /** 取出可视化卡片的正文与标题；不是 render 或没给 html 时返回空串。 */
@@ -206,11 +202,15 @@ const visualInput = (part: AgentToolPart): { html: string; title: string } => {
  * 其中 controls/variants/calendar 是宿主自绘的面板（需要移植 controls.ts 才有 UI），
  * 本视图给空实现：图照常显示可交互，只是不出现那几块宿主面板，不会抛错。
  */
-const hostShim = (context: Record<string, unknown>): string => `<script>
+const hostShim = (context: Record<string, unknown>, labels: Record<string, string>): string => {
+  // installRenderControls 的源码要序列化进画布，它自身带反引号与 ${}，
+  // 只能走 replace 的函数式插入，不能直接写进模板字面量。
+  const template = `<script>
 (function () {
   if (window.synergy && window.synergy.render) return;
   var CONTEXT = ${JSON.stringify(context)};
-  var ICONS = ${JSON.stringify(VISUAL_ICONS)};
+  var LABELS = %LABELS%;
+  var view = { controls: {} };
   var state = { modelContent: {}, uiContent: undefined };
   var api = new EventTarget();
   function contextNow() {
@@ -232,31 +232,26 @@ const hostShim = (context: Record<string, unknown>): string => `<script>
     return Promise.resolve();
   };
   api.getHostContext = function () { return contextNow(); };
-  api.requestFollowUp = function () { return Promise.resolve(); };
-  api.controls = function () {};
-  api.variants = function () {};
+  api.requestFollowUp = function (text) {
+    // 本视图不能替用户把话发出去：只上报，由面板如实提示不支持
+    try { parent.postMessage({ type: 'followup', text: String(text || '').slice(0, 8000) }, '*'); } catch (error) {}
+    return Promise.resolve();
+  };
   api.annotate = function (element, options) {
     if (!element) return;
     try {
       element.setAttribute('data-render-annotation', String((options && options.id) || '').slice(0, 120));
     } catch (error) {}
   };
-  api.calendar = function () {};
-  api.icon = function (name) {
-    if (!Object.prototype.hasOwnProperty.call(ICONS, name)) throw new Error('Unknown visual icon.');
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '20');
-    svg.setAttribute('height', '20');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '1.5');
-    var path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', ICONS[name]);
-    svg.append(path);
-    return svg;
-  };
+  // 控件面板 / 变体切换 / 日历 / 内置图标：移植自 Synergy render/controls.ts
+  (%INSTALL_CONTROLS%)(api, {
+    labels: LABELS,
+    getView: function () { return view; },
+    saveView: function () {},
+    report: function (error) { try { console.error('[visual]', error); } catch (e) {} },
+    version: 'vibe-study',
+    offline: false
+  });
   var root = document.documentElement;
   var start = contextNow();
   root.lang = start.locale;
@@ -268,6 +263,10 @@ const hostShim = (context: Record<string, unknown>): string => `<script>
   Object.defineProperty(window, 'synergy', { value: Object.freeze({ render: api }), configurable: false });
 })();
 <\/script>`
+  return template
+    .replace('%LABELS%', () => JSON.stringify(labels))
+    .replace('%INSTALL_CONTROLS%', () => installRenderControls.toString())
+}
 
 /**
  * 把可视化 HTML 包成一份自足文档：补主题令牌与宿主运行时垫片，
@@ -287,6 +286,7 @@ const visualDoc = (html: string, theme: Theme, locale: string): string => {
     viewMode: 'inline',
     active: true,
   }
+  const labels = renderControlsLabels(locale)
   return `<!doctype html>
 <html lang="${locale}"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -295,8 +295,26 @@ const visualDoc = (html: string, theme: Theme, locale: string): string => {
 html,body{margin:0;padding:0;background:var(--render-background-base);color:var(--render-text-base);
 font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;}
 body{padding:12px;}
+
+input, select, button, textarea { font: inherit; color: inherit; accent-color: var(--render-text-interactive-base); }
+button, select { border: 1px solid var(--render-border-base); border-radius: 6px; padding: 6px 10px; background: var(--render-surface-base); }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+[hidden] { display: none !important; }
+[data-render-controls] { margin-top: 16px; padding: 12px 16px; border-top: 1px solid var(--render-border-weak-base); }
+[data-render-controls] fieldset { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+[data-render-controls] legend { margin-bottom: 8px; font-weight: 600; }
+[data-render-control] { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(80px, 2fr) auto; align-items: center; gap: 12px; margin: 8px 0; }
+[data-render-control] input, [data-render-control] select { min-width: 0; max-width: 100%; }
+[data-render-control] output { min-width: 3ch; font-variant-numeric: tabular-nums; }
+[data-render-actions], [data-render-variants] { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+[data-render-variants] { margin: 0 0 16px; }
+[data-render-variants] [aria-pressed=true] { background: var(--render-surface-interactive-base); }
+[data-render-calendar-grid] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 12px; }
+[data-render-calendar-grid] > div { min-height: 60px; min-width: 0; padding: 4px; border: 1px solid var(--render-border-weak-base); }
+[data-render-calendar-grid] button { display: block; width: 100%; padding: 4px; overflow-wrap: anywhere; text-align: left; font-size: 12px; }
 </style>
-${hostShim(context)}</head><body>${html}
+${hostShim(context, labels)}</head><body>${html}
 <script>
 (function(){
   function report(){
@@ -332,11 +350,16 @@ export const PartVisual = ({ part }: { part: AgentToolPart }) => {
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return
       const data = event.data as { type?: unknown; height?: unknown } | null
+      if (!data) return
       // 协议里帧→宿主的消息类型是 resize（见 render/protocol.ts）
-      if (!data || data.type !== 'resize') return
-      if (typeof data.height === 'number' && Number.isFinite(data.height)) {
-        setHeight(Math.min(Math.max(Math.ceil(data.height), 160), 6000))
+      if (data.type === 'resize') {
+        if (typeof data.height === 'number' && Number.isFinite(data.height)) {
+          setHeight(Math.min(Math.max(Math.ceil(data.height), 160), 6000))
+        }
+        return
       }
+      // 控件面板的「提交改动」要真的发消息给 agent；本视图没有这条链路，如实提示
+      if (data.type === 'followup') showToast({ key: 'agentVisualFollowUpUnsupported' })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)

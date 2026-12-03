@@ -218,6 +218,7 @@ export const en = {
   agentVisualShowChart: 'View chart',
   agentVisualShowRaw: 'View raw data',
   agentVisualTitle: 'Visual',
+  agentVisualFollowUpUnsupported: 'This view cannot send changes to the agent',
   agentQuestion: 'Needs your answer',
   agentQuestionExpires: '{time} left',
   agentQuestionExpired: 'Timed out',
