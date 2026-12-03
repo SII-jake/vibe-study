@@ -113,3 +113,17 @@ describe('pickSlashCommands：只留几条常用的', () => {
     expect(picked.filter((item) => item.name === 'compact')).toHaveLength(1)
   })
 })
+
+describe('默认清单只留 compact 与 continue', () => {
+  it('不传 preferred 时只有这两条（用户 2026-12-03：其余从不用）', () => {
+    const compact = { name: 'compact', description: '压缩' }
+    const listed: SlashCommand[] = [
+      { name: 'init', description: 'a' },
+      { name: 'review', description: 'b' },
+      { name: 'commit', description: 'c' },
+      { name: 'note', description: 'd' },
+      { name: 'continue', description: 'e' },
+    ]
+    expect(pickSlashCommands(listed, compact).map((item) => item.name)).toEqual(['compact', 'continue'])
+  })
+})

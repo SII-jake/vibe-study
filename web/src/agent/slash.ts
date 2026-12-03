@@ -72,7 +72,8 @@ export const pickSlashCommands = (
   builtin: SlashCommand,
   options: { preferred?: readonly string[]; fallbackLimit?: number } = {},
 ): SlashCommand[] => {
-  const preferred = options.preferred ?? ['init', 'review', 'commit', 'note', 'continue']
+  // 用户 2026-12-03：其余几条他从来不用，只留 continue（compact 由调用方传入）
+  const preferred = options.preferred ?? ['continue']
   const limit = options.fallbackLimit ?? 8
   const rest = listed.filter((item) => item.name !== builtin.name)
   const picked = preferred.flatMap((name) => rest.filter((item) => item.name === name))
