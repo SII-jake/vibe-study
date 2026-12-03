@@ -173,7 +173,30 @@ const visualInput = (part: AgentToolPart): { html: string; title: string } => {
 }
 
 /**
- * 把可视化 HTML 包成一份自足文档：补上宿主平时注入的 --render-* 变量，
+ * 宿主 API 垫片。
+ *
+ * 可视化片段是写给 Synergy 宿主渲染器的：脚本开头 `await window.synergy.render.ready`，
+ * 之后还要 `getHostContext()`（无障碍偏好）与 `setState()`（回写模型状态）。搬进本视图的
+ * 沙箱画布后没有这套宿主，脚本在第一行就抛 TypeError，被它自己的 catch 吞掉——图能画出来，
+ * 但按钮的监听一个都没绑上，点起来毫无反应。
+ *
+ * 这里给最小等价实现：ready 立即完成、上下文只报 reducedMotion、setState 不落到任何地方
+ * （画布是只看不改的展示层，不回写宿主状态）。
+ */
+const HOST_SHIM = `<script>
+window.synergy = window.synergy || {};
+window.synergy.render = window.synergy.render || {
+  ready: Promise.resolve(),
+  getHostContext: function () {
+    var q = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    return { reducedMotion: !!(q && q.matches) };
+  },
+  setState: function () { return Promise.resolve(); }
+};
+<\/script>`
+
+/**
+ * 把可视化 HTML 包成一份自足文档：补上宿主平时注入的 --render-* 变量与宿主 API 垫片，
  * 并把内容高度报回面板（画布不能自己长高，得靠这条消息）。
  */
 const visualDoc = (html: string, theme: Theme): string => `<!doctype html>
@@ -184,7 +207,8 @@ const visualDoc = (html: string, theme: Theme): string => `<!doctype html>
 html,body{margin:0;padding:0;background:var(--render-background-base);color:var(--render-text-base);
 font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;}
 body{padding:12px;}
-</style></head><body>${html}
+</style>
+${HOST_SHIM}</head><body>${html}
 <script>
 (function(){
   function report(){

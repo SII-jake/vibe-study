@@ -86,6 +86,18 @@ describe('render 工具的可视化卡片', () => {
     expect(sandbox, '绝不给同源，否则能碰父页面').not.toContain('allow-same-origin')
   })
 
+  it('画布里补了宿主 API 垫片，脚本才不会在第一行就挂掉', () => {
+    // 可视化片段是写给 Synergy 宿主渲染器的：脚本开头 await window.synergy.render.ready，
+    // 还会调 getHostContext()/setState()。没有这套宿主，脚本抛错被自己的 catch 吞掉，
+    // 图能画出来但按钮一个都点不动——所以垫片必须在。
+    mount(renderPart())
+    const doc = frames()[0]!.getAttribute('srcdoc') ?? ''
+    expect(doc, '要有 window.synergy 垫片').toContain('synergy')
+    expect(doc, 'render.ready 要能被 await').toContain('ready')
+    expect(doc, 'getHostContext 要能调').toContain('getHostContext')
+    expect(doc, 'setState 要能调').toContain('setState')
+  })
+
   it('普通工具不出画布，仍走工具卡', () => {
     mount(
       renderPart({
