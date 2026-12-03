@@ -82,3 +82,69 @@ describe('正文选区要放行系统复制菜单', () => {
     expect(reported.at(-1), '输入框行为不能回归').toBe(true)
   })
 })
+
+describe('输入框的粘贴菜单不能被正文选区连带掐掉（用户 2026-12-03）', () => {
+  it('正文里残留非折叠选区时，按住输入框仍要放行', () => {
+    // 真机现象：Chat 与 Agent 两个输入框都弹不出系统菜单，复制粘贴全废。
+    // 成因是判定「有非折叠选区就按选区所在元素直接 return」——输入框内部的选区
+    // 不会出现在 window.getSelection() 里，抓到的是页面上残留的那段正文选区，
+    // 于是直接判成"禁区"，后面「焦点在输入框」的分支再也走不到。
+    const body = document.createElement('div')
+    body.textContent = '正文里先被选中的一段'
+    document.body.append(body)
+    selectContents(body)
+    dispatchSelectionChange()
+
+    const textarea = document.createElement('textarea')
+    document.body.append(textarea)
+    // 只按不聚焦：真机长按的第一步就是 pointerdown，此时焦点还没落到输入框，
+    // 也正因如此判定必须看「按下的元素」，不能只看焦点
+    textarea.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    dispatchSelectionChange()
+
+    expect(reported.at(-1), '按住输入框必须放行，否则粘贴菜单出不来').toBe(true)
+  })
+
+  it('长按未标记的正文仍然抑制（别把抑制一并放掉）', () => {
+    const plain = document.createElement('div')
+    plain.textContent = '未标记区域'
+    document.body.append(plain)
+    plain.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    selectContents(plain)
+    dispatchSelectionChange()
+
+    expect(reported.at(-1), '未标记区域要保持抑制').toBe(false)
+  })
+})
+
+describe('输入框复制粘贴不能失效（用户 2026-12-03）', () => {
+  it('正文残留选区 + 按住输入框：必须放行', () => {
+    // 真机现象：Chat 与 Agent 两个输入框都弹不出系统菜单。
+    // 成因是判定「有非折叠选区就以它为准并直接 return」——输入框内部的选区不会
+    // 出现在 window.getSelection() 里，抓到的是页面上残留的正文选区，于是直接判成
+    // 禁区；后面「焦点/按下的元素可编辑」的分支再也走不到。
+    const body = document.createElement('div')
+    body.textContent = '正文里先被选中的一段'
+    document.body.append(body)
+    selectContents(body)
+    dispatchSelectionChange()
+
+    const textarea = document.createElement('textarea')
+    document.body.append(textarea)
+    textarea.focus()
+    textarea.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+
+    expect(reported.at(-1), '按住输入框必须放行，否则粘贴菜单出不来').toBe(true)
+  })
+
+  it('长按未标记正文仍要抑制（不能顺手把抑制放掉）', () => {
+    const plain = document.createElement('div')
+    plain.textContent = '未标记区域'
+    document.body.append(plain)
+    plain.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    selectContents(plain)
+    dispatchSelectionChange()
+
+    expect(reported.at(-1)).toBe(false)
+  })
+})
