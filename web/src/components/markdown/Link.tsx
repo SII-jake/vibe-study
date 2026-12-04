@@ -3,6 +3,7 @@ import { memo, type ReactNode } from 'react'
 import { assetUrlToSrc } from '../../agent/attachments.js'
 import { describeFileTarget } from '../../agent/files.js'
 import { openPreview } from '../preview/previewState.js'
+import { openPreviewFromUrl } from '../preview/fromFile.js'
 import { useFileLink } from './fileLinkContext.js'
 
 const sanitizeUrl = (url: string) => {
@@ -22,6 +23,53 @@ const sanitizeUrl = (url: string) => {
   }
 }
 
+
+/** 资产链接的扩展名 → mime。图片要按图片预览，其余交给按扩展名判文本的逻辑。 */
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+}
+
+/** 从 ReactNode 里取纯文本（链接文字常是纯字符串，够用即可）。 */
+const textOf = (children: ReactNode): string => {
+  if (typeof children === 'string') return children
+  if (typeof children === 'number') return String(children)
+  if (Array.isArray(children)) return children.map(textOf).join('')
+  return ''
+}
+
+/**
+ * 资产链接的展示文件名。
+ *
+ * 优先用链接文字：`asset://<id>.md` 的末段是哈希，存下来认不出是什么。
+ * 但扩展名必须保留——预览层靠它判断能不能当文本读。
+ */
+const assetFileName = (url: string, title: string | null | undefined, named: string) => {
+  const fallback = url.split('/').filter(Boolean).pop() ?? 'asset'
+  const ext = fallback.includes('.') ? fallback.slice(fallback.lastIndexOf('.')) : ''
+  // title 是 markdown 里 []() 的标题属性，比链接文字更明确的文件名
+  const name = (title ?? '').trim() || named.trim()
+  if (name === '') return fallback
+  return name.includes('.') ? name : `${name}${ext}`
+}
+
+/** 链接文字优先取 mdast 节点自己的 text：React children 不一定还原成纯文本。 */
+const linkText = (node: LinkNode): string =>
+  (node.children ?? [])
+    .map((child) => ('value' in child && typeof child.value === 'string' ? child.value : ''))
+    .join('')
+
+const assetMime = (filename: string): string => {
+  const ext = filename.split('.').pop()?.toLowerCase() ?? ''
+  return IMAGE_MIME[ext] ?? ''
+}
+
 export const Link = memo(function Link({
   node,
   children,
@@ -37,6 +85,25 @@ export const Link = memo(function Link({
   // 邮件地址显示链接文字。
   if (node.url.startsWith('mailto:')) {
     return children
+  }
+
+  // 资产文件（agent 上传或生成的附件）：asset:// 不是浏览器认得的协议，
+  // sanitizeUrl 会把它清成 undefined，渲染出一个 href 为空的 <a>——点了毫无反应
+  // （用户 2026-12-03：Markdown 文件既不能看也不能存）。交给全局预览层，
+  // 与图片同一套体验：全屏、可返回、预览里有下载按钮。
+  if (node.url.startsWith('asset://')) {
+    const src = assetUrlToSrc(node.url)
+    const filename = assetFileName(node.url, node.title, linkText(node))
+    return (
+      <button
+        type="button"
+        className="ds-file-link"
+        title={node.title || filename}
+        onClick={() => void openPreviewFromUrl(src, filename, assetMime(filename))}
+      >
+        {children}
+      </button>
+    )
   }
 
   // 相对路径在实验区指向宿主工作区的真实文件，浏览器打不开（会被拼成
