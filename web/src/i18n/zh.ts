@@ -186,6 +186,7 @@ export const zh = {
   agentNewSessionInProject: '在「{name}」下新建对话',
   agentEmptyHint: '让它做点什么，比如下载一个仓库看看结构。',
   agentCommands: '命令',
+  agentMentionSessions: '引用会话',
   agentCommandCompact: '压缩会话历史',
   agentCommandCompactNoModel: '当前会话还没有模型信息，无法压缩',
   agentPlaceholderChat: '说说要它做什么…',

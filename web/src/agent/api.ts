@@ -75,6 +75,26 @@ export const listSessions = async (scopeID: string): Promise<AgentSessionSummary
 }
 
 /**
+ * 跨项目搜索会话（输入框 @ 引用用）。
+ *
+ * 上游按标题模糊匹配；空搜索词时退化成「最近更新的会话」，
+ * 正好给 @ 菜单做默认候选。
+ */
+export const searchSessions = async (
+  search: string,
+  limit = 10,
+): Promise<AgentSessionSummary[]> => {
+  const params = new URLSearchParams({ limit: String(limit) })
+  const needle = search.trim()
+  if (needle !== '') params.set('search', needle)
+  const body = await requestJson<{ items?: AgentSessionSummary[] }>(
+    `/api/agent/sessions-search?${params.toString()}`,
+  )
+  return Array.isArray(body.items) ? body.items : []
+}
+
+
+/**
  * 单会话详情。
  *
  * 当前模型只能从这里拿：列表接口（/session、/global/session）要么字段不全，

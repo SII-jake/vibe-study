@@ -4,7 +4,7 @@
  * 发送不禁用：会话忙时上游会自己排队（返回 status: "queued"），客户端只要把
  * "已排队"标出来，不需要另外造锁——那样反而会出现"我看它空着但发不出去"。
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { Button } from '../../components/base/Button.js'
@@ -19,6 +19,8 @@ import { Picker } from './Picker.js'
 import { openPreview } from '../../components/preview/previewState.js'
 import { resolveAgentChoice } from '../parts.js'
 import { filterSlashCommands, parseSlashCommand, slashQuery } from '../slash.js'
+import { filterMentions, mentionQuery, replaceMention, type MentionSession } from '../mention.js'
+import { searchSessions } from '../api.js'
 import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
 
@@ -58,6 +60,13 @@ export const AgentComposer = () => {
   // 初值必须是 null——空串是「刚敲下斜杠」的合法前缀，兼作哨兵会把菜单直接判成已关闭
   const [dismissed, setDismissed] = useState<string | null>(null)
 
+  // @ 会话引用：默认最近 5 条，继续打字则本地过滤 + 跨项目远程搜索
+  const recent = useAgentStore((state) => state.recent)
+  const [mention, setMention] = useState<{ query: string; caret: number } | null>(null)
+  const [mentionActive, setMentionActive] = useState(0)
+  const [mentionDismissed, setMentionDismissed] = useState<string | null>(null)
+  const [mentionRemote, setMentionRemote] = useState<MentionSession[]>([])
+
   // 草稿按会话取：切到别的会话时这里自然换成那一份，不会把文字带过去
   const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
   const text = draftKey === '' ? '' : drafts[draftKey]?.text ?? ''
@@ -77,6 +86,75 @@ export const AgentComposer = () => {
     setDraftText(`/${item.name} `)
     setActive(0)
     inputRef.current?.focus()
+  }
+
+  /** 最近会话 + 远程搜索结果 → 统一候选。项目名用来区分同名会话。 */
+  const mentionItems = ((): MentionSession[] => {
+    if (mention === null) return []
+    const nameOf = (scopeID: string | undefined) =>
+      projects.find((project) => project.id === scopeID)?.name ?? ''
+    const fromRecent: MentionSession[] = recent.map((item) => ({
+      id: item.id,
+      title: item.title ?? '',
+      scopeName: nameOf(item.scope?.id),
+    }))
+    if (mention.query.trim() === '') return fromRecent.slice(0, 5)
+    const merged = filterMentions(fromRecent, mention.query)
+    for (const item of mentionRemote) {
+      if (!merged.some((existing) => existing.id === item.id)) merged.push(item)
+    }
+    return merged.slice(0, 8)
+  })()
+
+  const mentionOpen =
+    mention !== null &&
+    mention.query !== mentionDismissed &&
+    sessionID !== '' &&
+    mentionItems.length > 0
+  const mentionIndex = Math.min(mentionActive, Math.max(mentionItems.length - 1, 0))
+
+  // 敲字时跨项目搜：本地候选命中不足才查远端，避免每敲一下都打一次接口
+  const mentionNeedle = mention?.query.trim() ?? ''
+  useEffect(() => {
+    if (mentionNeedle === '') {
+      setMentionRemote([])
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void searchSessions(mentionNeedle, 8)
+        .then((rows) => {
+          if (cancelled) return
+          setMentionRemote(
+            rows.map((item) => ({
+              id: item.id,
+              title: item.title ?? '',
+              scopeName: projects.find((project) => project.id === item.scope?.id)?.name ?? '',
+            })),
+          )
+        })
+        .catch(() => {
+          // 搜索失败就只用本地候选，不打断输入
+        })
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [mentionNeedle, projects])
+
+  const acceptMention = (index: number) => {
+    const item = mentionItems[index]
+    if (!item || mention === null) return
+    const next = replaceMention(text, mention.caret, item)
+    setDraftText(next.text)
+    setMention(null)
+    setMentionRemote([])
+    setMentionActive(0)
+    requestAnimationFrame(() => {
+      inputRef.current?.focus()
+      inputRef.current?.setSelectionRange(next.caret, next.caret)
+    })
   }
 
   // 草稿态（点了新建但还没发消息）必须能输入，否则永远发不出第一条
@@ -187,6 +265,30 @@ export const AgentComposer = () => {
             ))}
           </div>
         ) : null}
+        {mentionOpen ? (
+          <div className={styles.commandMenu} role="listbox" aria-label={t('agentMentionSessions')}>
+            {mentionItems.map((item, index) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={index === mentionIndex}
+                className={styles.commandItem}
+                data-active={index === mentionIndex ? 'true' : 'false'}
+                onMouseDown={(event) => {
+                  // 同命令菜单：blur 先于 click，用 mousedown 才接得住选区
+                  event.preventDefault()
+                  acceptMention(index)
+                }}
+              >
+                <span className={styles.commandName}>@{item.title || item.id}</span>
+                {item.scopeName !== '' ? (
+                  <span className={styles.commandDesc}>{item.scopeName}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className={styles.composerMain}>
           <textarea
             ref={inputRef}
@@ -195,8 +297,41 @@ export const AgentComposer = () => {
             placeholder={t('agentPlaceholderChat')}
             value={text}
             disabled={disabled}
-            onChange={(event) => setDraftText(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setDraftText(value)
+              const caret = event.target.selectionStart ?? value.length
+              const needle = mentionQuery(value, caret)
+              setMention(needle === null ? null : { query: needle, caret })
+              if (needle !== null) setMentionActive(0)
+            }}
             onKeyDown={(event) => {
+              // @ 会话引用优先：它可以在句子中间触发，与行首的 / 命令不冲突
+              if (mentionOpen) {
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault()
+                  setMentionActive((mentionIndex + 1) % mentionItems.length)
+                  return
+                }
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault()
+                  setMentionActive((mentionIndex - 1 + mentionItems.length) % mentionItems.length)
+                  return
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  setMentionDismissed(mention?.query ?? '')
+                  return
+                }
+                if (
+                  (event.key === 'Enter' || event.key === 'Tab') &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault()
+                  acceptMention(mentionIndex)
+                  return
+                }
+              }
               if (menuOpen) {
                 if (event.key === 'ArrowDown') {
                   event.preventDefault()
