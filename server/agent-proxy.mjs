@@ -236,6 +236,46 @@ const ROUTES = [
     },
   },
   {
+    /**
+     * 跨项目搜索会话（输入框 @ 引用用）。
+     *
+     * 上游 /global/session 支持按标题模糊匹配（search），parentOnly 固定 true，
+     * 免得 Cortex / 被委派的子会话混进候选。字段归一到与 /recent 同一形状，
+     * 前端不必为两处写两套读法。
+     */
+    method: 'GET',
+    match: (parts) => (parts.length === 1 && parts[0] === 'sessions-search' ? {} : null),
+    rewrite: (_m, { query }) => {
+      const search = (query.get('search') ?? '').trim()
+      const limit = Math.min(Math.max(Number(query.get('limit') ?? 10) || 10, 1), 30)
+      const params = new URLSearchParams({
+        parentOnly: 'true',
+        limit: String(limit),
+        sortBy: 'updated',
+        sortDir: 'desc',
+      })
+      if (search !== '') params.set('search', search)
+      return { path: '/global/session', query: params.toString() }
+    },
+    transformResponse: (payload) => {
+      const rows = Array.isArray(payload?.data) ? payload.data : []
+      return {
+        items: rows.map((item) => ({
+          id: item?.id,
+          title: typeof item?.title === 'string' ? item.title : '',
+          scope:
+            item?.scope && typeof item.scope.id === 'string'
+              ? {
+                  id: item.scope.id,
+                  ...(typeof item.scope.name === 'string' ? { name: item.scope.name } : {}),
+                }
+              : undefined,
+          time: { updated: item?.time?.updated },
+        })),
+      }
+    },
+  },
+  {
     method: 'GET',
     // 单会话详情。不能靠 /global/session 顶替：它只回 id/scope/title/time/lastExchange
     // 五个字段，没有 modelSelection，界面因而显示不出当前模型。
