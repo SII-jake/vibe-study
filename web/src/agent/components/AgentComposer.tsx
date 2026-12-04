@@ -20,6 +20,7 @@ import { openPreview } from '../../components/preview/previewState.js'
 import { resolveAgentChoice } from '../parts.js'
 import { filterSlashCommands, parseSlashCommand, slashQuery } from '../slash.js'
 import { filterMentions, mentionQuery, replaceMention, type MentionSession } from '../mention.js'
+import { composeOutgoing, quoteAnchor } from '../quote.js'
 import { searchSessions } from '../api.js'
 import { assetUrlToSrc } from '../attachments.js'
 import styles from './Agent.module.css'
@@ -55,6 +56,8 @@ export const AgentComposer = () => {
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const commands = useAgentStore((state) => state.commands)
   const runCommand = useAgentStore((state) => state.runCommand)
+  const removeQuote = useAgentStore((state) => state.removeQuote)
+  const setQuoteFull = useAgentStore((state) => state.setQuoteFull)
   const [active, setActive] = useState(0)
   // 记住按下 Esc 时的前缀：文本再变（前缀不同）就重新弹出来。
   // 初值必须是 null——空串是「刚敲下斜杠」的合法前缀，兼作哨兵会把菜单直接判成已关闭
@@ -71,6 +74,8 @@ export const AgentComposer = () => {
   const draftKey = draftKeyOf({ sessionID, draft, scopeID: useAgentStore.getState().scopeID })
   const text = draftKey === '' ? '' : drafts[draftKey]?.text ?? ''
   const attachments = draftKey === '' ? [] : drafts[draftKey]?.attachments ?? []
+  const quotes = draftKey === '' ? [] : drafts[draftKey]?.quotes ?? []
+  const quoteFull = draftKey === '' ? false : drafts[draftKey]?.quoteFull ?? false
 
   const query = slashQuery(text)
   // 命令都作用于会话本身：草稿态还没有会话，菜单不弹，避免点了必然失败
@@ -161,7 +166,7 @@ export const AgentComposer = () => {
   const disabled = sessionID === '' && !draft
 
   // 只有附件、没有文字也是一条合法消息
-  const canSend = text.trim() !== '' || attachments.length > 0
+  const canSend = text.trim() !== '' || attachments.length > 0 || quotes.length > 0
   // 新对话还没选项目：发不出去（建会话必须知道归属项目），先让用户在上方选
   const ready = sessionID !== '' || scopeID !== ''
 
@@ -174,7 +179,7 @@ export const AgentComposer = () => {
       await runCommand(parsed.name, parsed.args)
     } else {
       // 不认识的斜杠文本照常发出去：至少能拿到一句回复，比静默失败好
-      await send(text, attachments)
+      await send(composeOutgoing(text, quotes, quoteFull), attachments)
     }
     setPending(false)
   }
@@ -287,6 +292,34 @@ export const AgentComposer = () => {
                 ) : null}
               </button>
             ))}
+          </div>
+        ) : null}
+        {quotes.length > 0 ? (
+          <div className={styles.quoteBar}>
+            {quotes.map((quote) => (
+              <div key={quote.messageID} className={styles.quoteChip}>
+                <span className={styles.quoteRole}>
+                  {quote.role === 'user' ? t('agentQuoteYou') : t('agentQuoteAssistant')}
+                </span>
+                <span className={styles.quoteText}>{quoteAnchor(quote.text, quoteFull)}</span>
+                <button
+                  type="button"
+                  className={styles.quoteRemove}
+                  aria-label={t('agentQuoteRemove')}
+                  onClick={() => removeQuote(quote.messageID)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className={styles.quoteToggle}
+              aria-pressed={quoteFull}
+              onClick={() => setQuoteFull(!quoteFull)}
+            >
+              {quoteFull ? t('agentQuoteFullOn') : t('agentQuoteFull')}
+            </button>
           </div>
         ) : null}
         <div className={styles.composerMain}>
