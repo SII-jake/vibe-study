@@ -507,10 +507,19 @@ export const useAgentStore = create<AgentState>((set, get) => ({
           : null,
     })
 
-    // 打开即视为已读：角标的意义是"还没看的完成"，点进来了就该消失。
-    // 失败不影响打开——清角标只是附带动作，不该挡着看内容。
-    const unread = summary?.completionNotice?.unreadCount ?? 0
-    if (summary?.completionNotice?.unread === true || unread > 0) {
+    /**
+     * 打开即视为已读：角标的意义是"还没看的完成"，点进来了就该消失。
+     *
+     * 判断来源必须是 /global/recent：只有它带 completionNotice，而 /session 列表
+     * （summary 的前两个来源）没有这个字段。原先拿 summary 判断，从项目列表点进来时
+     * completionNotice 恒为 undefined，条件永远不成立，角标点了也不消
+     * （用户 2026-12-04：Fork Synergy 那条一直挂着 2 条未读）。
+     *
+     * 失败不影响打开——清角标只是附带动作，不该挡着看内容。
+     */
+    const notice = state.recent.find((item) => item.id === sessionID)?.completionNotice
+    const unread = notice?.unreadCount ?? 0
+    if (notice?.unread === true || unread > 0) {
       void api
         .clearCompletionNotice(sessionID, scopeID)
         .then(() => {
