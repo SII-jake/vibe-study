@@ -4,7 +4,7 @@
  * 不读写聊天视图的 store、IndexedDB 与 /api/nodes——两套引擎各自的权威不同，
  * 混在一起会让"保存/同步"的语义变得无法解释。
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import { IconMenuOutline20, IconQuoteOutline16 } from '../../components/base/icons.js'
@@ -28,6 +28,7 @@ import {
 } from '../../components/sider/mobileSiderState.js'
 import { groupPartsByMessage } from '../parts.js'
 import { quoteTextOf } from '../quote.js'
+import { isFastUpScroll, outlineOf } from '../outline.js'
 import type { AgentAttachmentPart } from '../types.js'
 import { buildRawFileUrl, decodeFileResponse } from '../files.js'
 import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
@@ -52,6 +53,15 @@ export const AgentView = () => {
   const newSession = useAgentStore((state) => state.newSession)
   const reset = useAgentStore((state) => state.reset)
   const addQuote = useAgentStore((state) => state.addQuote)
+  /**
+   * 长对话定位：快速向上滑时浮出「我说过什么」面板，只列自己发的消息。
+   * 触发按一次采样的速度判定，不是累计位移——慢慢拖十几屏不该弹（用户 2026-12-04）。
+   */
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  /** 跳转前的位置：给「回到刚才」用 */
+  const [returnTo, setReturnTo] = useState<number | null>(null)
+  const scrollSampleRef = useRef({ top: 0, at: 0 })
+  const outlineCooldownRef = useRef(0)
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
@@ -161,6 +171,23 @@ export const AgentView = () => {
     }
   }
 
+  /** 面板数据：只取自己发的消息，助手回复不进去 */
+  const outline = session === null ? [] : outlineOf(groupPartsByMessage(session))
+
+  /** 跳到某条消息；先记下当前位置，才好给「回到刚才」 */
+  const jumpTo = (messageID: string) => {
+    const element = scrollRef.current
+    if (!element) return
+    const node = element.querySelector(`[data-message-id="${messageID}"]`)
+    if (!node) return
+    setReturnTo(element.scrollTop)
+    setOutlineOpen(false)
+    // 跳到远处本身就是一次长距离上移，会被自己的 fling 判定当成"快速上滑"
+    // 又把面板弹回来。跳转期间先压住触发。
+    outlineCooldownRef.current = performance.now() + 1500
+    node.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
   return (
     <div className={styles.view}>
       <div className={styles.topBar}>
@@ -241,6 +268,20 @@ export const AgentView = () => {
               const element = event.currentTarget
               stickRef.current =
                 element.scrollHeight - element.scrollTop - element.clientHeight < 40
+              const now = performance.now()
+              const sample = scrollSampleRef.current
+              const fast = isFastUpScroll({
+                prevTop: sample.top,
+                top: element.scrollTop,
+                dt: now - sample.at,
+                viewport: element.clientHeight,
+              })
+              scrollSampleRef.current = { top: element.scrollTop, at: now }
+              // 冷却：一次手势会触发很多帧，不加会连开多次
+              if (fast && now - outlineCooldownRef.current > 800) {
+                outlineCooldownRef.current = now
+                setOutlineOpen(true)
+              }
             }}
           >
             <FileLinkContext.Provider value={openFile}>
@@ -289,6 +330,7 @@ export const AgentView = () => {
                       key={group.messageID}
                       className={`${styles.turn} ${styles.turnUser}`}
                       data-select-text=""
+                      data-message-id={group.messageID}
                     >
                        {group.parts.map((part) => {
                          if (part.type === 'text') {
@@ -311,6 +353,7 @@ export const AgentView = () => {
                       key={group.messageID}
                       className={`${styles.turn} ${styles.turnAssistant}`}
                       data-select-text=""
+                      data-message-id={group.messageID}
                     >
                       {group.parts.map((part) => renderPart(part))}
                       {actions}
@@ -339,6 +382,42 @@ export const AgentView = () => {
             </div>
             </FileLinkContext.Provider>
           </div>
+          {/* 长对话定位：只列自己发的消息，点一条跳过去 */}
+          {outlineOpen ? (
+            <div className={styles.outlineMask} onClick={() => setOutlineOpen(false)}>
+              <div className={styles.outlinePanel} onClick={(event) => event.stopPropagation()}>
+                <div className={styles.outlineTitle}>{t('agentOutlineTitle')}</div>
+                {outline.length === 0 ? (
+                  <div className={styles.outlineEmpty}>{t('agentOutlineEmpty')}</div>
+                ) : (
+                  outline.map((anchor) => (
+                    <button
+                      key={anchor.messageID}
+                      type="button"
+                      className={styles.outlineRow}
+                      onClick={() => jumpTo(anchor.messageID)}
+                    >
+                      {anchor.label}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
+          {returnTo === null ? null : (
+            <button
+              type="button"
+              className={styles.returnTo}
+              onClick={() => {
+                // 回程同样是长距离上移，同样要压住触发
+                outlineCooldownRef.current = performance.now() + 1500
+                scrollRef.current?.scrollTo({ top: returnTo, behavior: 'smooth' })
+                setReturnTo(null)
+              }}
+            >
+              {t('agentOutlineReturn')}
+            </button>
+          )}
           <AgentComposer />
         </div>
       </div>
