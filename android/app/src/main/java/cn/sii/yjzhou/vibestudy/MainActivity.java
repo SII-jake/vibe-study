@@ -94,10 +94,9 @@ public class MainActivity extends BridgeActivity {
         // 「＋新会话」与电量图标重叠（真机反馈）。decor 适配系统窗口即可
         // 回到「WebView 在状态栏之下」的布局；CSS 的 safe-top 兜底挖空场景。
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-        // 真机反馈⑤：应用只有浅色主题——状态栏必须显式声明浅色（深色图标），
-        // 白底下时间/电量才可读；系统按内容自动推断在 WebView 场景靠不住。
-        new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView())
-            .setAppearanceLightStatusBars(true);
+        // 系统栏必须显式声明，系统按 WebView 内容自动推断靠不住。
+        // 先按浅色落地，页面加载后由前端按当前主题通过 VibeTheme 桥纠正。
+        applySystemBars(false);
         // SSL 放行见注释 3：白名单双匹配的 proceed，其余照样 cancel。
         // 必须继承 BridgeWebViewClient 而不是裸 WebViewClient——后者会顶掉
         // Capacitor 自己的请求拦截管线（本地资产服务/路由/错误页），导致启动页黑屏
@@ -310,6 +309,7 @@ public class MainActivity extends BridgeActivity {
             // 与 WebView 下载监听共用同一个实例：两处各 new 一个会让令牌表分家，
             // 监听侧开的下载前端 finish 不掉。
             getBridge().getWebView().addJavascriptInterface(downloadBridge, "VibeDownload");
+            getBridge().getWebView().addJavascriptInterface(new ThemeBridge(), "VibeTheme");
         }
     }
 
@@ -327,6 +327,39 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         super.onActionModeStarted(mode);
+    }
+
+    /**
+     * 系统栏跟随应用主题（用户 2026-12-04：夜间模式下刘海一片白，白色系统字看不清）。
+     *
+     * 前端能切深浅色，原生却把状态栏写死成浅色底 + 深色图标，于是切深色后
+     * 页面是黑的、状态栏还是白的，白底压白图标。这里让图标与底色都跟主题走。
+     */
+    private class ThemeBridge {
+        @JavascriptInterface
+        public void setDark(boolean dark) {
+            runOnUiThread(() -> applySystemBars(dark));
+        }
+    }
+
+    /**
+     * 深色主题：浅色图标 + 深色底；浅色主题：深色图标 + 浅色底。
+     *
+     * targetSdk 36（Android 15+）下 setStatusBarColor 已废弃、不再生效，
+     * 状态栏背景改由窗口背景绘制，所以高版本要设 decor 背景色。
+     */
+    private void applySystemBars(boolean dark) {
+        int color = dark ? 0xFF0F1115 : 0xFFFFFFFF;
+        WindowInsetsControllerCompat controller =
+            new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+        controller.setAppearanceLightStatusBars(!dark);
+        controller.setAppearanceLightNavigationBars(!dark);
+        if (Build.VERSION.SDK_INT >= 35) {
+            getWindow().getDecorView().setBackgroundColor(color);
+        } else {
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        }
     }
 
     private class SelectionGuardBridge {

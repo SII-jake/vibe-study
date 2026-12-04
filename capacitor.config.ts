@@ -23,7 +23,9 @@ const config: CapacitorConfig = {
       // WebView 不覆盖状态栏（配合 MainActivity.setDecorFitsSystemWindows）。
       // 否则 Android 15+ 强制 edge-to-edge 下「＋新会话」会与系统状态栏重叠。
       overlaysWebView: false,
-      style: 'DARK',
+      // 不在这里固定 style：插件初始化会把状态栏图标压成浅色（白），而底色仍是浅色，
+      // 于是白底压白字（用户 2026-12-04 夜间模式下看不清）。深浅色统一交给
+      // MainActivity 的 VibeTheme 桥按前端当前主题设置。
     },
   },
 }

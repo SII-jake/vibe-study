@@ -5,8 +5,8 @@
 // ② 新会话页滑动返回会翻出"选择服务器"页——boot.js 从本地启动资产跳
 //   到远程会话页后 WebView 历史里躺着选服页。会话页返回键只负责退追问
 //   层（vite-back），无层时按无操作处理，绝不再走 WebView 历史回退。
-// ⑤ 白底下时间/电量看不见——应用只有浅色主题，状态栏必须显式声明
-//   "浅色状态栏（深色图标）"，不能像其他 App 那样靠系统自动推断。
+// ⑤ 白底下时间/电量看不见——状态栏必须显式声明，不能靠系统自动推断。
+//   2026-12-04 起应用支持深色主题，写死浅色会让夜间模式白底压白字，改为跟随主题。
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,7 +44,17 @@ describe('MainActivity：窗口与系统栏策略（真机反馈①②⑤）', (
     expect(mainActivity).toContain('vite-back')
   })
 
-  it('状态栏显式浅色（深色图标），白底时间/电量可读（⑤）', () => {
-    expect(mainActivity).toContain('setAppearanceLightStatusBars(true)')
+  it('系统栏跟随应用主题：深色底配浅色图标，浅色底配深色图标（⑤ + 2026-12-04 夜间看不清）', () => {
+    // ⑤ 当时的结论是"应用只有浅色主题，状态栏写死浅色"；后来前端支持了深色主题，
+    // 写死就变成夜间模式下白底压白字。现在必须按当前主题动态设置。
+    expect(mainActivity, '必须有按主题设置系统栏的入口').toContain('applySystemBars')
+    expect(mainActivity, '图标明暗要跟着主题翻转').toMatch(
+      /setAppearanceLightStatusBars\(!dark\)/,
+    )
+    expect(mainActivity, '导航栏同理').toMatch(/setAppearanceLightNavigationBars\(!dark\)/)
+    expect(mainActivity, '前端要能通过桥通知壳').toContain('"VibeTheme"')
+    expect(mainActivity, '启动时先按浅色落地，页面加载后再由前端纠正').toContain(
+      'applySystemBars(false)',
+    )
   })
 })
