@@ -58,10 +58,18 @@ export const AgentView = () => {
    * 触发按一次采样的速度判定，不是累计位移——慢慢拖十几屏不该弹（用户 2026-12-04）。
    */
   const [outlineOpen, setOutlineOpen] = useState(false)
+  /**
+   * 快速上滑后先浮一个淡淡的小按钮，2 秒内不点就自己消失。
+   *
+   * 不直接弹面板：面板会盖住正文，用户只是想往回翻时被打断更烦（用户 2026-12-04）。
+   */
+  const [outlineHint, setOutlineHint] = useState(false)
+  const outlineHintTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** 跳转前的位置：给「回到刚才」用 */
   const [returnTo, setReturnTo] = useState<number | null>(null)
   const scrollSampleRef = useRef({ top: 0, at: 0 })
   const outlineCooldownRef = useRef(0)
+  useEffect(() => () => clearTimeout(outlineHintTimerRef.current), [])
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
@@ -280,7 +288,9 @@ export const AgentView = () => {
               // 冷却：一次手势会触发很多帧，不加会连开多次
               if (fast && now - outlineCooldownRef.current > 800) {
                 outlineCooldownRef.current = now
-                setOutlineOpen(true)
+                setOutlineHint(true)
+                clearTimeout(outlineHintTimerRef.current)
+                outlineHintTimerRef.current = setTimeout(() => setOutlineHint(false), 2000)
               }
             }}
           >
@@ -382,6 +392,20 @@ export const AgentView = () => {
             </div>
             </FileLinkContext.Provider>
           </div>
+          {/* 先给一个淡入口，两秒不点就消失；真要看列表再点开 */}
+          {outlineHint && !outlineOpen ? (
+            <button
+              type="button"
+              className={styles.outlineHint}
+              onClick={() => {
+                clearTimeout(outlineHintTimerRef.current)
+                setOutlineHint(false)
+                setOutlineOpen(true)
+              }}
+            >
+              {t('agentOutlineHint')}
+            </button>
+          ) : null}
           {/* 长对话定位：只列自己发的消息，点一条跳过去 */}
           {outlineOpen ? (
             <div className={styles.outlineMask} onClick={() => setOutlineOpen(false)}>

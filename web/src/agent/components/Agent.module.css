@@ -1570,3 +1570,39 @@
   font-size: 12px;
   cursor: pointer;
 }
+
+/* 快速上滑后浮出的淡入口：2 秒不点就消失，不打断阅读 */
+.outlineHint {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  z-index: 20;
+  transform: translateY(-50%);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  opacity: 0.75;
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  animation: outlineHintIn 140ms ease-out;
+}
+
+.outlineHint:active {
+  opacity: 1;
+  background: rgba(127, 127, 127, 0.28);
+}
+
+@keyframes outlineHintIn {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) translateX(8px);
+  }
+  to {
+    opacity: 0.75;
+    transform: translateY(-50%);
+  }
+}
