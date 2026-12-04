@@ -155,6 +155,16 @@ let source: AgentEventSource | null = null
 let generation = 0
 
 /**
+ * 项目切换序号。
+ *
+ * 切项目时请求是并发的：先打开 A、马上切到 B，B 先返回、A 后返回。
+ * A 的迟到响应若照常写 sessions，就把 B 的列表顶成了 A 的会话，而 scopeID 已是 B，
+ * 侧栏展开 B 时用 sessions 兜底 → 显示成 A 的列表（用户 2026-12-04：两个项目的
+ * 会话混在一起）。所以「当前项目快照」只允许最新一次请求写。
+ */
+let scopeGeneration = 0
+
+/**
  * 哪些会话的状态已经由 SSE 的 session.status 事件定过。
  *
  * 状态表（/global/session/status）相对 SSE 是滞后的：实测 SSE 已报 idle 之后，
@@ -428,6 +438,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   },
 
   openScope: async (scopeID) => {
+    const seq = ++scopeGeneration
     writeLocal(LAST_SCOPE_KEY, scopeID)
     set({ scopeID, sessionsLoading: true })
     // agent 清单按项目取（上游 /agent 认 scopeID），换项目要跟着刷新
@@ -436,12 +447,13 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     void get().loadCommands(scopeID)
     try {
       const sessions = await api.listSessions(scopeID)
-      set({
-        sessions,
-        sessionsLoading: false,
-        sessionsByScope: { ...get().sessionsByScope, [scopeID]: sessions },
-      })
+      // 按 key 缓存：迟到的响应也要归到它自己的项目下，直接丢掉等于白拉一次
+      set({ sessionsByScope: { ...get().sessionsByScope, [scopeID]: sessions } })
+      // 只有最新一次能写「当前项目快照」，否则慢请求返回会把新项目的列表顶掉
+      if (seq !== scopeGeneration) return
+      set({ sessions, sessionsLoading: false })
     } catch (cause) {
+      if (seq !== scopeGeneration) return
       set({
         sessionsLoading: false,
         error: cause instanceof Error ? cause.message : String(cause),
