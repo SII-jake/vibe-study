@@ -1433,3 +1433,73 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* 消息操作条：复制与引用。手机上常显但很淡，桌面上悬停才出来 */
+.turnActions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.turn:hover .turnActions {
+  opacity: 1;
+}
+
+/* 引用条：贴在输入框上方，一条引用一行 */
+.quoteBar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 2px;
+}
+
+.quoteChip {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.12);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.quoteRole {
+  flex: none;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.quoteText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+.quoteRemove {
+  flex: none;
+  border: 0;
+  background: none;
+  color: inherit;
+  opacity: 0.6;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.quoteToggle {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-secondary, rgba(255, 255, 255, 0.6));
+  font-size: 12px;
+  padding: 2px 8px;
+  cursor: pointer;
+  text-decoration: underline;
+}

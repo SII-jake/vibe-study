@@ -7,7 +7,9 @@
 import { useEffect, useRef } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
-import { IconMenuOutline20 } from '../../components/base/icons.js'
+import { IconMenuOutline20, IconQuoteOutline16 } from '../../components/base/icons.js'
+import { IconButton } from '../../components/base/IconButton.js'
+import { CopyButton } from '../../components/messages/CopyButton.js'
 import { useIsMobile } from '../../app/viewport.js'
 import * as api from '../api.js'
 import { initAgent, useAgentStore } from '../store.js'
@@ -25,6 +27,7 @@ import {
   useMobileSider,
 } from '../../components/sider/mobileSiderState.js'
 import { groupPartsByMessage } from '../parts.js'
+import { quoteTextOf } from '../quote.js'
 import type { AgentAttachmentPart } from '../types.js'
 import { buildRawFileUrl, decodeFileResponse } from '../files.js'
 import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
@@ -48,6 +51,7 @@ export const AgentView = () => {
   const error = useAgentStore((state) => state.error)
   const newSession = useAgentStore((state) => state.newSession)
   const reset = useAgentStore((state) => state.reset)
+  const addQuote = useAgentStore((state) => state.addQuote)
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
@@ -256,8 +260,28 @@ export const AgentView = () => {
               </div>
             ) : (
               <>
-                {groupPartsByMessage(session).map((group) =>
-                  group.role === 'user' ? (
+                {groupPartsByMessage(session).map((group) => {
+                  // 只拿正文做复制/引用：思考与工具调用对"回到某个结论"没帮助
+                  const quoted = quoteTextOf(group.parts)
+                  const actions =
+                    quoted === '' ? null : (
+                      <div className={styles.turnActions}>
+                        <CopyButton text={quoted} />
+                        <IconButton
+                          icon={<IconQuoteOutline16 />}
+                          tooltip={t('agentQuote')}
+                          tooltipPlacement="bottom"
+                          onClick={() =>
+                            addQuote({
+                              messageID: group.messageID,
+                              role: group.role,
+                              text: quoted,
+                            })
+                          }
+                        />
+                      </div>
+                    )
+                  return group.role === 'user' ? (
                     // 用户的话用气泡靠右，与聊天视图一致；否则与 agent 输出混成一团。
                     // data-select-text：手机壳只在标了这个的区域放行系统选择菜单，
                     // 不标就长按选不了、复制不了（用户 2026-12-02）。
@@ -280,6 +304,7 @@ export const AgentView = () => {
                          }
                          return null
                        })}
+                      {actions}
                     </div>
                   ) : (
                     <div
@@ -288,9 +313,10 @@ export const AgentView = () => {
                       data-select-text=""
                     >
                       {group.parts.map((part) => renderPart(part))}
+                      {actions}
                     </div>
-                  ),
-                )}
+                  )
+                })}
                 {questions.map((request) => (
                   <QuestionCard
                     key={request.id}

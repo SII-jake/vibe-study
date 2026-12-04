@@ -560,3 +560,12 @@ export const IconAskTreeOutline20 = () => (
     />
   </svg>
 )
+
+export const IconQuoteOutline16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M3.2 9.6c0-2.9 1.5-4.8 4.2-5.6l.5 1.1C6.4 5.7 5.6 6.5 5.4 7.4c.2-.1.4-.1.7-.1 1.1 0 1.9.8 1.9 1.9 0 1.2-.9 2-2 2-1.6 0-2.8-1-2.8-2.6Zm6.6 0c0-2.9 1.5-4.8 4.2-5.6l.5 1.1c-1.5.6-2.3 1.4-2.5 2.3.2-.1.4-.1.7-.1 1.1 0 1.9.8 1.9 1.9 0 1.2-.9 2-2 2-1.6 0-2.8-1-2.8-2.6Z"
+      fill="currentColor"
+    />
+  </svg>
+)

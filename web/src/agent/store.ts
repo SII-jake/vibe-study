@@ -14,10 +14,18 @@ import { applyAgentEvent, createAgentSessionState, type AgentSessionState } from
 import type { AgentCommand, AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
 import { resolveAgentChoice } from './parts.js'
 import { buildMessageParts, type DraftAttachment } from './attachments.js'
+import type { AgentQuote } from './quote.js'
 import type { AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
 
 /** 一个会话的草稿：还没发出去的文字与附件。 */
-export type AgentDraft = { text: string; attachments: DraftAttachment[] }
+export type AgentDraft = {
+  text: string
+  attachments: DraftAttachment[]
+  /** 引用其他消息（用户 2026-12-04）：发送时拼成引用块放在正文前 */
+  quotes?: AgentQuote[]
+  /** 引用是否发全文。默认只发首尾锚点，省 token 又能让模型定位 */
+  quoteFull?: boolean
+}
 
 /**
  * 草稿归属的键。
@@ -136,6 +144,11 @@ export type AgentState = {
   drafts: Record<string, AgentDraft>
   draftTextFor: (key: string) => string
   setDraftText: (text: string) => void
+  /** 引用一条消息到当前草稿；同一条重复点不叠加 */
+  addQuote: (quote: AgentQuote) => void
+  removeQuote: (messageID: string) => void
+  /** 切换「引用发全文」：默认 false（首尾锚点） */
+  setQuoteFull: (full: boolean) => void
   /** 上传附件：成功后进当前会话的草稿，随下一条消息发出 */
   uploadFiles: (files: File[]) => Promise<void>
   attachmentsUploading: boolean
@@ -658,6 +671,39 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     const drafts = { ...state.drafts }
     if (current.text.trim() === '' && attachments.length === 0) delete drafts[key]
     else drafts[key] = { text: current.text, attachments }
+    set({ drafts })
+  },
+
+  addQuote: (quote) => {
+    const key = draftKeyOf(get())
+    if (key === '') return
+    const drafts = { ...get().drafts }
+    const current = drafts[key] ?? { text: '', attachments: [] }
+    const quotes = current.quotes ?? []
+    // 同一条引两次没有意义，还会让引用块重复
+    if (quotes.some((item) => item.messageID === quote.messageID)) return
+    drafts[key] = { ...current, quotes: [...quotes, quote] }
+    set({ drafts })
+  },
+
+  removeQuote: (messageID) => {
+    const key = draftKeyOf(get())
+    const current = get().drafts[key]
+    if (!current?.quotes?.length) return
+    const drafts = { ...get().drafts }
+    drafts[key] = {
+      ...current,
+      quotes: current.quotes.filter((item) => item.messageID !== messageID),
+    }
+    set({ drafts })
+  },
+
+  setQuoteFull: (full) => {
+    const key = draftKeyOf(get())
+    const current = get().drafts[key]
+    if (!current) return
+    const drafts = { ...get().drafts }
+    drafts[key] = { ...current, quoteFull: full }
     set({ drafts })
   },
 
