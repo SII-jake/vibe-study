@@ -569,3 +569,15 @@ export const IconQuoteOutline16 = () => (
     />
   </svg>
 )
+
+/** 目录式列表：左侧圆点 + 右侧横线，用在「你问过的」入口上 */
+export const IconOutlineList16 = () => (
+  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <circle cx="3.2" cy="4" r="1.3" fill="currentColor" />
+    <rect x="6.2" y="3.2" width="7.6" height="1.6" rx="0.8" fill="currentColor" />
+    <circle cx="3.2" cy="8" r="1.3" fill="currentColor" />
+    <rect x="6.2" y="7.2" width="7.6" height="1.6" rx="0.8" fill="currentColor" />
+    <circle cx="3.2" cy="12" r="1.3" fill="currentColor" />
+    <rect x="6.2" y="11.2" width="7.6" height="1.6" rx="0.8" fill="currentColor" />
+  </svg>
+)

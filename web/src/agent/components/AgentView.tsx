@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
-import { IconMenuOutline20, IconQuoteOutline16 } from '../../components/base/icons.js'
+import { IconMenuOutline20, IconOutlineList16, IconQuoteOutline16 } from '../../components/base/icons.js'
 import { IconButton } from '../../components/base/IconButton.js'
 import { CopyButton } from '../../components/messages/CopyButton.js'
 import { useIsMobile } from '../../app/viewport.js'
@@ -397,13 +397,15 @@ export const AgentView = () => {
             <button
               type="button"
               className={styles.outlineHint}
+              aria-label={t('agentOutlineHint')}
+              title={t('agentOutlineHint')}
               onClick={() => {
                 clearTimeout(outlineHintTimerRef.current)
                 setOutlineHint(false)
                 setOutlineOpen(true)
               }}
             >
-              {t('agentOutlineHint')}
+              <IconOutlineList16 />
             </button>
           ) : null}
           {/* 长对话定位：只列自己发的消息，点一条跳过去 */}
