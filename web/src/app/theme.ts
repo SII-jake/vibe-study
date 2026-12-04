@@ -3,6 +3,13 @@ import { useSettings, type ThemePreference } from '../services/settings.js'
 
 export type Theme = 'light' | 'dark'
 
+declare global {
+  interface Window {
+    /** 壳注入：按当前主题设置系统状态栏/导航栏的图标与底色 */
+    VibeTheme?: { setDark(dark: boolean): void }
+  }
+}
+
 const query = window.matchMedia('(prefers-color-scheme: dark)')
 
 const subscribeOsTheme = (listener: () => void) => {
@@ -29,6 +36,20 @@ const syncPageBackground = () => {
 }
 
 /** 同步页面主题、根画布背景和支持 theme-color 的浏览器栏。 */
+/**
+ * 系统状态栏跟随应用主题。
+ *
+ * 壳把状态栏图标与底色写死在原生侧，页面切了深色它还是白的——白底压白字
+ * （用户 2026-12-04）。桥只在新壳里有，浏览器与旧包静默跳过。
+ */
+const syncSystemBars = (theme: Theme) => {
+  try {
+    window.VibeTheme?.setDark(theme === 'dark')
+  } catch {
+    // 桥不存在或调用失败都不该影响页面主题
+  }
+}
+
 const applyTheme = (theme: Theme) => {
   const body = document.body
   // 主题切换帧禁用过渡，使页面颜色同步更新
@@ -41,6 +62,7 @@ const applyTheme = (theme: Theme) => {
     body.removeAttribute('data-ds-dark-theme')
   }
   document.documentElement.style.colorScheme = theme
+  syncSystemBars(theme)
   // 首次背景色同步在样式表加载完成后执行，适配 WebKit 的 defer 脚本执行顺序。
   if (document.readyState === 'complete') {
     syncPageBackground()
