@@ -14,7 +14,7 @@ import { applyAgentEvent, createAgentSessionState, type AgentSessionState } from
 import type { AgentCommand, AgentModelOption, AgentOption, ControlProfileOption } from './api.js'
 import { resolveAgentChoice } from './parts.js'
 import { buildMessageParts, type DraftAttachment } from './attachments.js'
-import type { AgentQuote } from './quote.js'
+import { quoteTextOf, type AgentQuote } from './quote.js'
 import type { AgentConnection, AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
 
 /** 一个会话的草稿：还没发出去的文字与附件。 */
@@ -138,6 +138,8 @@ export type AgentState = {
   loadConnections: () => Promise<void>
   /** 切后端：清会话、重拉项目与最近，再恢复该连接上次的项目 */
   switchConn: (id: string) => Promise<void>
+  /** 回退到某条消息：把这条及之后从有效历史里摘掉，并把原文放回输入框 */
+  revertTo: (messageID: string) => Promise<boolean>
   loadProjects: () => Promise<void>
   loadModels: (scopeID: string, query?: string) => Promise<void>
   setModel: (model: { providerID: string; modelID: string }) => Promise<boolean>
@@ -301,6 +303,32 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // 恢复这个后端上次打开的项目；没有就停在空态让用户自己选
     const scope = readLocal(lastScopeKey(id))
     if (scope !== '') await get().openScope(scope)
+  },
+
+  revertTo: async (messageID) => {
+    const before = get()
+    const { sessionID, scopeID } = before
+    if (sessionID === '' || before.draft) return false
+    const session = before.session
+    if (!session) return false
+    // 上游 rollback 要求空闲：运行中的回合没法回退
+    if (session.status === 'busy' || session.status === 'retry') {
+      set({ error: '会话正在运行，先停止再回退' })
+      return false
+    }
+    const text = quoteTextOf(
+      Object.values(session.parts).filter((part) => part.messageID === messageID),
+    )
+    try {
+      await api.rollbackSession(sessionID, scopeID, { cutMessageID: messageID })
+    } catch (cause) {
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
+      return false
+    }
+    // 重新拉有效历史（被回退的消息上游会过滤掉），再把原文放回输入框
+    await get().openSession(sessionID, scopeID)
+    if (text !== '') get().setDraftText(text)
+    return true
   },
 
   loadProjects: async () => {

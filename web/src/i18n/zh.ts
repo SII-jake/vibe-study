@@ -192,6 +192,7 @@ export const zh = {
   agentOutlineTitle: '你问过的',
   agentOutlineEmpty: '还没有你说过的话',
   agentOutlineReturn: '回到刚才',
+  agentRevert: '回退到这里',
   agentQuote: '引用这条消息',
   agentQuoteYou: '你',
   agentQuoteAssistant: '助手',

@@ -312,6 +312,18 @@ const ROUTES = [
   },
   {
     method: 'POST',
+    /** 回退到某条消息：上游按 cutMessageID 把这条及之后的消息从有效历史里摘掉。 */
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'rollback'
+        ? { sessionID: parts[1] }
+        : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/rollback`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
+    method: 'POST',
     match: (parts) =>
       parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'abort'
         ? { sessionID: parts[1] }

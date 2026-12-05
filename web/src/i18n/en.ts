@@ -203,6 +203,7 @@ export const en = {
   agentOutlineTitle: 'Your messages',
   agentOutlineEmpty: 'Nothing from you yet',
   agentOutlineReturn: 'Back',
+  agentRevert: 'Revert to here',
   agentQuote: 'Quote this message',
   agentQuoteYou: 'You',
   agentQuoteAssistant: 'Assistant',

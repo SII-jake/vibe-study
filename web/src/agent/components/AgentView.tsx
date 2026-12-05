@@ -7,7 +7,12 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
-import { IconMenuOutline20, IconOutlineList16, IconQuoteOutline16 } from '../../components/base/icons.js'
+import {
+  IconMenuOutline20,
+  IconOutlineList16,
+  IconQuoteOutline16,
+  IconRefreshOutline16,
+} from '../../components/base/icons.js'
 import { IconButton } from '../../components/base/IconButton.js'
 import { CopyButton } from '../../components/messages/CopyButton.js'
 import { useIsMobile } from '../../app/viewport.js'
@@ -53,6 +58,7 @@ export const AgentView = () => {
   const newSession = useAgentStore((state) => state.newSession)
   const reset = useAgentStore((state) => state.reset)
   const addQuote = useAgentStore((state) => state.addQuote)
+  const revertTo = useAgentStore((state) => state.revertTo)
   /**
    * 长对话定位：快速向上滑时浮出「我说过什么」面板，只列自己发的消息。
    * 触发按一次采样的速度判定，不是累计位移——慢慢拖十几屏不该弹（用户 2026-12-04）。
@@ -330,6 +336,14 @@ export const AgentView = () => {
                             })
                           }
                         />
+                        {group.role === 'user' ? (
+                          <IconButton
+                            icon={<IconRefreshOutline16 />}
+                            tooltip={t('agentRevert')}
+                            tooltipPlacement="bottom"
+                            onClick={() => void revertTo(group.messageID)}
+                          />
+                        ) : null}
                       </div>
                     )
                   return group.role === 'user' ? (

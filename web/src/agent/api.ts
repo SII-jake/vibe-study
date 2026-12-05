@@ -186,6 +186,25 @@ export const uploadAsset = async (scopeID: string, file: File): Promise<AgentAss
 }
 
 /** 停止生成。 */
+/**
+ * 回退：从 cutMessageID 那条消息开始，把这条及之后从有效历史里摘掉。
+ *
+ * 上游 rollback 要求会话空闲；只写一条历史事件，不动工作区文件。
+ */
+export const rollbackSession = (
+  sessionID: string,
+  scopeID: string,
+  body: { cutMessageID?: string; numTurns?: number },
+): Promise<unknown> =>
+  requestJson(
+    `/api/agent/sessions/${encodeURIComponent(sessionID)}/rollback?scopeID=${encodeURIComponent(scopeID)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
+
 export const abortSession = (sessionID: string, scopeID: string): Promise<unknown> =>
   requestJson(
     `/api/agent/sessions/${encodeURIComponent(sessionID)}/abort?scopeID=${encodeURIComponent(scopeID)}`,
