@@ -190,6 +190,8 @@
   height: 100%;
   resize: none;
   outline: none;
+  /* 文字换行由 pre-wrap 负责；textbox 自己横向滚会露出右侧空白 */
+  overflow-x: hidden;
   overscroll-behavior: contain;
   background-color: transparent;
   color: var(--dsw-alias-label-primary);
