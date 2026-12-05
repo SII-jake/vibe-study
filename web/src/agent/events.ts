@@ -6,6 +6,7 @@
  * 因为上游的补发窗口只有 5 分钟，靠它同步不可靠。
  */
 import { readServerSentEvents } from '../services/api/sse.js'
+import { activeConnHeaders } from './api.js'
 import type { AgentEvent } from './types.js'
 
 export type AgentEventSource = {
@@ -42,7 +43,7 @@ export function subscribeAgentEvents(options: {
     if (closed) return
     try {
       const response = await fetchImpl(url, {
-        headers: { Accept: 'text/event-stream' },
+        headers: { Accept: 'text/event-stream', ...activeConnHeaders() },
         signal: controller.signal,
       })
       if (!response.ok) {

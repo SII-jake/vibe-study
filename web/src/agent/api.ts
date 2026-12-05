@@ -38,6 +38,15 @@ export const setActiveConn = (id: string) => {
   activeConn = id
 }
 
+/**
+ * 绕开 requestJson 的裸 fetch（SSE、命令、摘要）也要带上连接头。
+ *
+ * 事件流曾经只带 Accept：请求永远打到默认连接，scopeID 却是别的后端的，
+ * 上游直接 404（用户 2026-12-05：GPU4090 会话打不开，事件流 404）。
+ */
+export const activeConnHeaders = (): Record<string, string> =>
+  activeConn !== '' ? { 'X-Study-Conn': activeConn } : {}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (activeConn !== '') headers.set('X-Study-Conn', activeConn)
@@ -291,7 +300,7 @@ export const summarizeSession = async (
     `/api/agent/sessions/${encodeURIComponent(sessionID)}/summarize?scopeID=${encodeURIComponent(scopeID)}`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...activeConnHeaders() },
       body: JSON.stringify({ model }),
     },
   )
@@ -314,7 +323,7 @@ export const runCommand = async (
     `/api/agent/sessions/${encodeURIComponent(sessionID)}/command?scopeID=${encodeURIComponent(scopeID)}`,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...activeConnHeaders() },
       body: JSON.stringify({ command, arguments: args }),
     },
   )
