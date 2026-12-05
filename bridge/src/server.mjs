@@ -1,5 +1,8 @@
-// Node.js VPS side of the bridge — same /synergy-tunnel WS protocol as src/server.ts.
-// VGA: chatbot ──HTTP──▶ 127.0.0.1:4091 ──(ws /synergy-tunnel)──▶ worker in the LAN ──▶ synergy
+// Node.js VPS side of the bridge — same frame protocol as src/server.ts.
+//
+// 一个 server 实例可以同时接多条隧道：WS 路径 `/synergy-tunnel` 是默认隧道，
+// `/synergy-tunnel-<name>` 是命名隧道；HTTP 走 `/t/<name>/...` 前缀（不带前缀
+// 走默认）。加一台 Synergy 机因此不需要新开端口、不用改 nginx，只多一个 worker。
 //
 // Requires only the `ws` package:  npm install ws
 // Run:
@@ -15,6 +18,10 @@ if (!TOKEN) {
   console.error("BRIDGE_TOKEN is required")
   process.exit(1)
 }
+
+/** 默认隧道的名字：空串。 */
+const DEFAULT_TUNNEL = ""
+const NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
 const HOP_BY_HOP = new Set([
   "connection", "keep-alive", "transfer-encoding", "upgrade",
@@ -39,70 +46,90 @@ function toNodeHeaders(obj) {
   return out
 }
 
-let tunnel = null           // the single worker WebSocket
-const pending = new Map()   // id -> { res, done, queue, paused }
+/** 隧道名 → worker WebSocket；默认隧道用空串。 */
+const tunnels = new Map()
+/** 在途交换：id -> { res, done, queue, paused, tunnel } */
+const pending = new Map()
 let nextId = 1
 
-function send(frame) {
-  if (tunnel && tunnel.readyState === 1) tunnel.send(JSON.stringify(frame))
+function send(tunnel, frame) {
+  const ws = tunnels.get(tunnel)
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(frame))
 }
 
-function cleanup(id) {
+function abortPending(id, message) {
   const p = pending.get(id)
   if (!p) return
   pending.delete(id)
-  if (!p.done) {
-    p.done = true
-    if (!p.res.headersSent) {
-      p.res.writeHead(502, { "content-type": "application/json" })
-      p.res.end(JSON.stringify({ error: "exchange aborted" }))
-    } else {
-      p.res.destroy()
-    }
+  if (p.done) return
+  p.done = true
+  if (!p.res.headersSent) {
+    p.res.writeHead(502, { "content-type": "application/json" })
+    p.res.end(JSON.stringify({ error: message }))
+  } else {
+    p.res.destroy()
   }
 }
 
-function failAll(message) {
+/** 只清某条隧道的在途请求：别的隧道断开不能误伤这边。 */
+function failTunnel(tunnel, message) {
   for (const [id, p] of pending) {
-    pending.delete(id)
-    if (p.done) continue
-    p.done = true
-    if (!p.res.headersSent) {
-      p.res.writeHead(502, { "content-type": "application/json" })
-      p.res.end(JSON.stringify({ error: message }))
-    } else {
-      p.res.destroy()
-    }
+    if (p.tunnel !== tunnel) continue
+    abortPending(id, message)
   }
+}
+
+/** WS 路径 → 隧道名；不是隧道路径返回 null。 */
+function tunnelNameOf(pathname) {
+  if (pathname === "/synergy-tunnel") return DEFAULT_TUNNEL
+  const prefix = "/synergy-tunnel-"
+  if (!pathname.startsWith(prefix)) return null
+  const name = pathname.slice(prefix.length)
+  return NAME.test(name) ? name : null
+}
+
+/** `/t/<name>/...` → 隧道名 + 去掉前缀的上游路径。 */
+function routeOf(pathname) {
+  const match = pathname.match(/^\/t\/([a-z0-9][a-z0-9_-]{0,31})(\/.*)?$/)
+  if (!match) return { tunnel: DEFAULT_TUNNEL, path: pathname }
+  return { tunnel: match[1], path: match[2] ?? "/" }
 }
 
 function proxy(req, res) {
-  if (!tunnel || tunnel.readyState !== 1) {
+  const url = new URL(req.url, "http://localhost")
+  const { tunnel, path } = routeOf(url.pathname)
+  const ws = tunnels.get(tunnel)
+  if (!ws || ws.readyState !== 1) {
     res.writeHead(502, { "content-type": "application/json" })
-    res.end(JSON.stringify({ error: "tunnel not connected" }))
+    res.end(JSON.stringify({ error: `tunnel not connected: ${tunnel || "default"}` }))
     return
   }
-  const url = new URL(req.url, "http://localhost")
   const id = nextId++
-  const entry = { res, done: false, queue: [], paused: false }
+  const entry = { res, done: false, queue: [], paused: false, tunnel }
   pending.set(id, entry)
 
-  send({ t: "req", id, method: req.method, path: url.pathname + url.search, headers: toFrameHeaders(req.headers, "host") })
+  send(tunnel, {
+    t: "req",
+    id,
+    method: req.method,
+    path: path + url.search,
+    headers: toFrameHeaders(req.headers, "host"),
+  })
 
   req.on("data", (chunk) => {
-    if (!entry.done) send({ t: "body", id, chunk: chunk.toString("base64") })
+    if (!entry.done) send(tunnel, { t: "body", id, chunk: chunk.toString("base64") })
   })
   req.on("end", () => {
-    if (!entry.done) send({ t: "body", id, end: true })
+    if (!entry.done) send(tunnel, { t: "body", id, end: true })
   })
-  req.on("error", () => cleanup(id))
+  req.on("error", () => abortPending(id, "request error"))
 
   res.on("close", () => {
     if (pending.has(id)) {
       pending.delete(id)
       if (!entry.done) {
         entry.done = true
-        send({ t: "abort", id })
+        send(tunnel, { t: "abort", id })
       }
     }
   })
@@ -121,7 +148,7 @@ function flush(entry) {
   }
 }
 
-function onWorkerFrame(raw) {
+function onWorkerFrame(tunnel, raw) {
   let frame
   try {
     frame = JSON.parse(raw.toString())
@@ -129,12 +156,12 @@ function onWorkerFrame(raw) {
     return
   }
   if (frame.t === "ping") {
-    send({ t: "pong", ts: frame.ts })
+    send(tunnel, { t: "pong", ts: frame.ts })
     return
   }
   if (frame.t === "pong") return
   const p = pending.get(frame.id)
-  if (!p || p.done) return
+  if (!p || p.done || p.tunnel !== tunnel) return
   if (frame.t === "res") {
     p.res.writeHead(frame.status, toNodeHeaders(frame.headers))
     return
@@ -155,7 +182,6 @@ function onWorkerFrame(raw) {
       p.done = true
       pending.delete(frame.id)
       if (p.queue.length) {
-        // drain remaining buffered chunks, then end
         const rest = Buffer.concat(p.queue)
         p.queue = []
         p.res.end(rest)
@@ -166,14 +192,17 @@ function onWorkerFrame(raw) {
     return
   }
   if (frame.t === "abort") {
-    cleanup(frame.id)
+    abortPending(frame.id, "exchange aborted")
   }
 }
 
 const server = http.createServer((req, res) => {
   if (req.url === "/healthz") {
+    const connected = {}
+    for (const [name, ws] of tunnels) connected[name || "default"] = ws.readyState === 1
+    // tunnel 字段保留给既有探活（只看默认隧道）；tunnels 是新加的全量状态
     res.writeHead(200, { "content-type": "application/json" })
-    res.end(JSON.stringify({ ok: true, tunnel: tunnel !== null && tunnel.readyState === 1 }))
+    res.end(JSON.stringify({ ok: true, tunnel: connected.default === true, tunnels: connected }))
     return
   }
   proxy(req, res)
@@ -183,7 +212,8 @@ const wss = new WebSocketServer({ noServer: true })
 
 server.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url, "http://localhost")
-  if (url.pathname !== "/synergy-tunnel") {
+  const name = tunnelNameOf(url.pathname)
+  if (name === null) {
     socket.destroy()
     return
   }
@@ -196,19 +226,20 @@ server.on("upgrade", (req, socket, head) => {
     return
   }
   wss.handleUpgrade(req, socket, head, (ws) => {
-    if (tunnel && tunnel.readyState === 1) {
-      console.log("[server] replacing existing tunnel")
-      failAll("tunnel replaced")
-      tunnel.close()
+    const existing = tunnels.get(name)
+    if (existing && existing.readyState === 1) {
+      console.log(`[server] replacing existing tunnel (${name || "default"})`)
+      failTunnel(name, "tunnel replaced")
+      existing.close()
     }
-    tunnel = ws
-    console.log("[server] tunnel connected")
-    ws.on("message", onWorkerFrame)
+    tunnels.set(name, ws)
+    console.log(`[server] tunnel connected (${name || "default"})`)
+    ws.on("message", (raw) => onWorkerFrame(name, raw))
     ws.on("close", () => {
-      if (tunnel === ws) {
-        console.log("[server] tunnel disconnected")
-        tunnel = null
-        failAll("tunnel disconnected")
+      if (tunnels.get(name) === ws) {
+        console.log(`[server] tunnel disconnected (${name || "default"})`)
+        tunnels.delete(name)
+        failTunnel(name, "tunnel disconnected")
       }
     })
     ws.on("error", () => ws.close())
@@ -216,5 +247,8 @@ server.on("upgrade", (req, socket, head) => {
 })
 
 server.listen(PORT, BIND, () => {
-  console.log(`[server] proxy listening on http://${BIND}:${PORT} (tunnel ws at /synergy-tunnel)`)
+  console.log(
+    `[server] proxy listening on http://${BIND}:${PORT} ` +
+      `(default tunnel ws /synergy-tunnel; named ws /synergy-tunnel-<name>, http /t/<name>)`,
+  )
 })
