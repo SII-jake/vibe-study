@@ -28,6 +28,32 @@ BRIDGE_URL=wss://<vps>:4091/synergy-tunnel BRIDGE_TOKEN=<同上> TARGET_URL=http
 
 Bun 下 worker 用 `authorization` 头握手；Node 内置 WebSocket 不支持自定义握手头，会退化为 `?token=` 查询参数（务必走 wss，否则 token 进 URL）。
 
+## 多后端（一个 server 多隧道）
+
+一个 server 实例可以同时接多条隧道，加一台 Synergy 机**不用新开端口、不用改 nginx**：
+
+| 用途 | 默认隧道 | 命名隧道 `<name>` |
+| --- | --- | --- |
+| worker 连入（WS） | `/synergy-tunnel` | `/synergy-tunnel-<name>` |
+| 客户端访问（HTTP） | `http://127.0.0.1:<port>/...` | `http://127.0.0.1:<port>/t/<name>/...` |
+
+`<name>` 只接受小写字母、数字、下划线与连字符（≤32 字符）。nginx 的 `location /synergy-tunnel` 是前缀匹配，`/synergy-tunnel-<name>` 会原样转发进来，所以 VPS 侧配置不用动。
+
+加一台 GPU 机的完整步骤：
+
+```bash
+# 1) 那台机器上起 worker（TARGET_URL 指它本机的 Synergy）
+BRIDGE_URL=wss://<vps>:<port>/synergy-tunnel-gpu \
+BRIDGE_TOKEN=<同上> \
+TARGET_URL=http://127.0.0.1:4096 \
+bun run worker
+
+# 2) vibe-study 的 server/connections.json 加一条，指向命名隧道
+#    { "id": "gpu", "name": "GPU", "baseUrl": "http://127.0.0.1:4091/t/gpu" }
+```
+
+`GET /healthz` 返回每条隧道的在线状态：`{"ok":true,"tunnel":true,"tunnels":{"default":true,"gpu":true}}`；`tunnel` 字段只反映默认隧道，保留给既有探活。
+
 ## chatbot 侧
 
 ```ts
@@ -82,4 +108,4 @@ bun run test:abort  # e2e：客户端断开 SSE 后上游流必须被取消（�
 
 - 隧道断裂期间的请求直接失败（与 SSH 反代语义一致），chatbot 自行提示"主机离线"。
 - 事件订阅走 SSE `/event`，不做 ws-in-ws。
-- 单 worker：新 worker 连接会替换旧隧道并失败掉在途请求（日志 `[server] replacing existing tunnel`）。
+- 每条隧道单 worker：同名隧道的 worker 会替换旧的、并失败掉它的在途请求（日志 `[server] replacing existing tunnel`）；不同名字的隧道互不影响。
