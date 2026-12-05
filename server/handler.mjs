@@ -120,6 +120,32 @@ function readBody(request, maxBytes) {
   })
 }
 
+/** 二进制版本：multipart 上传必须原样转发，不能按 utf8 解码。 */
+function readRawBody(request, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    let tooLarge = false
+    request.on('data', (chunk) => {
+      size += chunk.length
+      if (size > maxBytes) {
+        tooLarge = true
+        chunks.length = 0
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on('end', () => {
+      resolve(
+        tooLarge
+          ? { ok: false, limit: maxBytes, size }
+          : { ok: true, body: Buffer.concat(chunks) },
+      )
+    })
+    request.on('error', reject)
+  })
+}
+
 /**
  * 生成请求处理器。
  * 密钥只在这里注入上游请求头，任何响应体都不回传密钥。
@@ -423,6 +449,86 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
       }
 
       sendJson(response, 404, { error: '未知路径' })
+      return
+    }
+
+    // 文件上传（chat-demo 基座）：图片先传到 /anthropic/v1/files 换 file_id，
+    // 再在 messages 里引用。multipart 原样透传，key 换成服务端的。
+    if (url.pathname === '/anthropic/v1/files') {
+      if (request.method !== 'POST') {
+        sendJson(response, 404, { error: '未知路径' })
+        return
+      }
+      if ((config.deepseekKey ?? '') === '') {
+        sendJson(response, 503, { error: '服务端未配置 DEEPSEEK_KEY' })
+        return
+      }
+      let read
+      try {
+        read = await readRawBody(request, maxBodyBytes)
+      } catch {
+        sendJson(response, 400, { error: '读取请求体失败' })
+        return
+      }
+      if (!read.ok) {
+        sendJson(response, 413, { error: '请求体过大', limit: read.limit, size: read.size })
+        return
+      }
+      let upstream
+      try {
+        upstream = await fetchImpl(`${config.deepseekBase}/anthropic/v1/files`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': String(request.headers['content-type'] ?? ''),
+            'x-api-key': config.deepseekKey,
+            // Files API 需要这个 beta 头，客户端带了就原样转发
+            ...(request.headers['anthropic-beta']
+              ? { 'anthropic-beta': String(request.headers['anthropic-beta']) }
+              : {}),
+          },
+          body: read.body,
+        })
+      } catch (cause) {
+        sendJson(response, 502, { error: `请求上游失败：${cause.message}` })
+        return
+      }
+      const text = await upstream.text().catch(() => '')
+      response.writeHead(upstream.status, {
+        'Content-Type': upstream.headers.get('content-type') ?? 'application/json',
+        'Content-Length': Buffer.byteLength(text),
+        'Cache-Control': 'no-store',
+      })
+      response.end(text)
+      return
+    }
+
+    // 删除已上传文件：客户端移除附件时调它
+    if (url.pathname.startsWith('/anthropic/v1/files/')) {
+      if (request.method !== 'DELETE') {
+        sendJson(response, 404, { error: '未知路径' })
+        return
+      }
+      if ((config.deepseekKey ?? '') === '') {
+        sendJson(response, 503, { error: '服务端未配置 DEEPSEEK_KEY' })
+        return
+      }
+      const fileID = decodeURIComponent(url.pathname.slice('/anthropic/v1/files/'.length))
+      if (fileID === '' || fileID.includes('/')) {
+        sendJson(response, 400, { error: '文件 id 不合法' })
+        return
+      }
+      let upstream
+      try {
+        upstream = await fetchImpl(
+          `${config.deepseekBase}/anthropic/v1/files/${encodeURIComponent(fileID)}`,
+          { method: 'DELETE', headers: { 'x-api-key': config.deepseekKey } },
+        )
+      } catch (cause) {
+        sendJson(response, 502, { error: `请求上游失败：${cause.message}` })
+        return
+      }
+      response.writeHead(upstream.status, { 'Cache-Control': 'no-store' })
+      response.end()
       return
     }
 

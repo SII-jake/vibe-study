@@ -84,3 +84,48 @@ describe('POST /anthropic/v1/messages（DS 官方 Messages 代理）', () => {
     await running.close()
   })
 })
+
+describe('POST /anthropic/v1/files（文件上传代理）', () => {
+  it('原样透传 multipart 字节与 beta 头，换成服务端密钥', async () => {
+    // 用一段非 UTF-8 字节：JPEG 头，验证二进制不被按字符串重编码
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46])
+    const fetchImpl = vi.fn(async (url, init) => {
+      expect(String(url)).toBe('https://api.deepseek.com/anthropic/v1/files')
+      expect(init.method).toBe('POST')
+      expect(init.headers['x-api-key']).toBe('demo-deepseek-key')
+      expect(init.headers['anthropic-beta']).toBe('files-api-2025-04-14')
+      expect(String(init.headers['Content-Type'])).toContain('multipart/form-data; boundary=xyz')
+      expect(Buffer.from(init.body).equals(bytes)).toBe(true)
+      return new Response(JSON.stringify({ id: 'file_1' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    const running = await serve(baseConfig(), fetchImpl)
+    const response = await fetch(`${running.base}/anthropic/v1/files`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'multipart/form-data; boundary=xyz',
+        'x-api-key': 'client-key-should-be-replaced',
+        'anthropic-beta': 'files-api-2025-04-14',
+      },
+      body: bytes,
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ id: 'file_1' })
+    await running.close()
+  })
+
+  it('DELETE /anthropic/v1/files/:id 透传删除', async () => {
+    const fetchImpl = vi.fn(async (url, init) => {
+      expect(String(url)).toBe('https://api.deepseek.com/anthropic/v1/files/file_1')
+      expect(init.method).toBe('DELETE')
+      expect(init.headers['x-api-key']).toBe('demo-deepseek-key')
+      return new Response(null, { status: 204 })
+    })
+    const running = await serve(baseConfig(), fetchImpl)
+    const response = await fetch(`${running.base}/anthropic/v1/files/file_1`, { method: 'DELETE' })
+    expect(response.status).toBe(204)
+    await running.close()
+  })
+})
