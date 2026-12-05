@@ -107,6 +107,7 @@ export const AgentSider = ({
   const connID = useAgentStore((state) => state.connID)
   const connections = useAgentStore((state) => state.connections)
   const switchConn = useAgentStore((state) => state.switchConn)
+  const loadConnections = useAgentStore((state) => state.loadConnections)
   /** 连接列表是否展开；只有一条连接时按钮不展开列表 */
   const [connOpen, setConnOpen] = useState(false)
 
@@ -175,6 +176,8 @@ export const AgentSider = ({
             className={styles.connCurrent}
             aria-expanded={connOpen}
             onClick={() => {
+              // 每次打开都重探一次在线状态：它只在进视图时拉过，可能已经过期
+              void loadConnections()
               if (connections.length > 1) setConnOpen((open) => !open)
             }}
           >
