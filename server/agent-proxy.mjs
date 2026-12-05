@@ -312,6 +312,23 @@ const ROUTES = [
   },
   {
     method: 'POST',
+    /**
+     * 放弃暂停中的回合：清掉被停住的回合，让下一条消息成为新任务。
+     *
+     * App 在「暂停状态下发消息」时会先调它（用户 2026-12-05）；这条路由漏了，
+     * 线上会直接 404，暂停的回合永远清不掉。
+     */
+    match: (parts) =>
+      parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'abandon'
+        ? { sessionID: parts[1] }
+        : null,
+    rewrite: ({ sessionID }, { query }) => ({
+      path: `/session/${sessionID}/abandon`,
+      query: queryOf(query, SCOPE_KEYS),
+    }),
+  },
+  {
+    method: 'POST',
     /** 回退到某条消息：上游按 cutMessageID 把这条及之后的消息从有效历史里摘掉。 */
     match: (parts) =>
       parts.length === 3 && parts[0] === 'sessions' && parts[2] === 'rollback'

@@ -270,6 +270,21 @@ describe('Synergy 转发白名单', () => {
     expect(upGpu.calls[0].url).toBe('/asset/a.png')
   })
 
+
+  it('放弃暂停回合走 /abandon：暂停状态下发消息要先清掉旧回合', async () => {
+    const { upstream, proxy } = await wire((request, response) =>
+      json(response, 200, { repaired: true, paused: false, abandoned: false }),
+    )
+
+    const response = await fetch(`${proxy.origin}/api/agent/sessions/ses_abc/abandon?scopeID=proj1`, {
+      method: 'POST',
+    })
+
+    expect(response.status).toBe(200)
+    expect(upstream.calls[0].method).toBe('POST')
+    expect(upstream.calls[0].url).toBe('/session/ses_abc/abandon?scopeID=proj1')
+  })
+
   it('历史消息透传 limit：会话动辄上百条、单次可达数 MB，不限条数手机会卡死', async () => {
     const { upstream, proxy } = await wire((request, response) => json(response, 200, []))
 
