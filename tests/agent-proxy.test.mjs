@@ -243,6 +243,33 @@ describe('Synergy 转发白名单', () => {
     expect(JSON.parse(upstream.calls[0].body)).toEqual({ cutMessageID: 'msg_1' })
   })
 
+
+  it('浏览器直发的请求用 ?conn= 选后端（<img src> 带不了自定义头）', async () => {
+    const upDefault = await startUpstream((request, response) => json(response, 200, { from: 'default' }))
+    const upGpu = await startUpstream((request, response) => json(response, 200, { from: 'gpu' }))
+    const proxy = await startProxy(
+      createAgentProxyHandler(
+        {
+          connections: [
+            { id: 'default', name: '默认', baseUrl: upDefault.baseUrl, token: '' },
+            { id: 'gpu', name: 'GPU', baseUrl: upGpu.baseUrl, token: '' },
+          ],
+        },
+        fetch,
+      ),
+    )
+    closers.push(upDefault.server, upGpu.server, proxy.server)
+
+    const response = await fetch(`${proxy.origin}/api/agent/assets/a.png?conn=gpu`)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ from: 'gpu' })
+    expect(upGpu.calls.length).toBe(1)
+    expect(upDefault.calls.length).toBe(0)
+    // conn 是网关参数，不能透传给上游
+    expect(upGpu.calls[0].url).toBe('/asset/a.png')
+  })
+
   it('历史消息透传 limit：会话动辄上百条、单次可达数 MB，不限条数手机会卡死', async () => {
     const { upstream, proxy } = await wire((request, response) => json(response, 200, []))
 

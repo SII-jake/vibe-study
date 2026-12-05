@@ -615,7 +615,11 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
       return true
     }
     // 连接必须在表里：客户端不能自带目标地址
-    const requested = String(request.headers['x-study-conn'] ?? '').trim() || defaultId
+    // 头优先；`?conn=` 给浏览器直接发起的请求用（<img src>、下载链接带不了头）
+    const requested =
+      String(request.headers['x-study-conn'] ?? '').trim() ||
+      String(url.searchParams.get('conn') ?? '').trim() ||
+      defaultId
     const conn = byId.get(requested)
     if (!conn) {
       sendJson(response, 404, { error: `未知连接：${requested}` })

@@ -5,6 +5,8 @@
  * 三个必填是 `type`/`mime`/`url`，`url` 形如 `asset://<id>`。
  */
 
+import { getActiveConn } from './api.js'
+
 /** 上传成功后上游返回的资产信息（`POST /asset`）。 */
 export type AgentAsset = { id: string; url: string; mime: string; size: number }
 
@@ -51,7 +53,11 @@ export function assetUrlToSrc(url: string | undefined | null): string {
   if (typeof url !== 'string' || url === '') return ''
   if (url.startsWith('asset://')) {
     const id = url.slice('asset://'.length).replace(/^\/+/, '')
-    return `/api/agent/assets/${encodeURIComponent(id)}`
+    // `<img src>` 带不了自定义头：把连接放进查询串，否则永远打到默认后端，
+    // 别的后端上的图就成了裂图（用户 2026-12-05）。
+    const conn = getActiveConn()
+    const suffix = conn === '' ? '' : `?conn=${encodeURIComponent(conn)}`
+    return `/api/agent/assets/${encodeURIComponent(id)}${suffix}`
   }
   return url
 }

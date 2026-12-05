@@ -47,6 +47,9 @@ export const setActiveConn = (id: string) => {
 export const activeConnHeaders = (): Record<string, string> =>
   activeConn !== '' ? { 'X-Study-Conn': activeConn } : {}
 
+/** 给 `<img src>` 这类浏览器直接发起的请求用：URL 上带连接，没法带自定义头。 */
+export const getActiveConn = (): string => activeConn
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (activeConn !== '') headers.set('X-Study-Conn', activeConn)
