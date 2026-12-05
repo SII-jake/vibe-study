@@ -1609,3 +1609,82 @@
     transform: translateY(-50%);
   }
 }
+
+/* 连接切换器：侧栏顶部，显示当前后端与在线状态 */
+.connSwitch {
+  padding: 4px 8px 8px;
+}
+
+.connCurrent {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.connCurrent:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.connDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+.connDotOn {
+  background: #34c759;
+}
+
+.connName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.connList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 0;
+}
+
+.connItem {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  padding: 7px 8px 7px 20px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.connItem:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.connItemActive {
+  color: var(--dsw-alias-label-primary);
+}
+
+.connOffline {
+  flex: none;
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+}

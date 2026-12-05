@@ -8,6 +8,7 @@ import { createAppVersionHandler } from './app-version.mjs'
 import { createStaticHandler } from './static.mjs'
 import { createAuthHandler } from './auth.mjs'
 import { createAgentProxyHandler } from './agent-proxy.mjs'
+import { createConnectionsHandler, loadConnections } from './connections.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -24,13 +25,18 @@ if (!isConfigured(config)) {
 const apiHandler = createHandler(config, fetch, { distDir })
 const appVersionHandler = createAppVersionHandler(distDir)
 const staticHandler = createStaticHandler(distDir, { auth: config.auth })
-/** Synergy 实验视图转发：白名单映射到本机回环 4091，未列出的路径 404。 */
-const agentHandler = createAgentProxyHandler({
-  baseUrl: config.synergyBaseUrl,
-  token: config.synergyToken,
-})
+/** 连接表：默认连接来自 SYNERGY_BASE_URL，额外后端写在 server/connections.json。 */
+const connections = loadConnections(config, join(here, 'connections.json'))
+/** Synergy 实验视图转发：白名单映射到本机 bridge 入口，未列出的路径 404。 */
+const agentHandler = createAgentProxyHandler({ connections })
+const connectionsHandler = createConnectionsHandler(connections)
 /** /api/agent/* 与其它 /api 共用同一道登录门卫：先过门，再交给各自处理器。 */
 const apiOrAgent = async (request, response) => {
+  const { pathname } = new URL(request.url, 'http://localhost')
+  if (pathname === '/api/connections') {
+    await connectionsHandler(request, response)
+    return true
+  }
   if ((await agentHandler(request, response)) === false) return apiHandler(request, response)
   return true
 }

@@ -104,6 +104,11 @@ export const AgentSider = ({
   const projectsError = useAgentStore((state) => state.projectsError)
   const sessionStatus = useAgentStore((state) => state.sessionStatus)
   const recentUnread = useAgentStore((state) => state.recentUnread)
+  const connID = useAgentStore((state) => state.connID)
+  const connections = useAgentStore((state) => state.connections)
+  const switchConn = useAgentStore((state) => state.switchConn)
+  /** 连接列表是否展开；只有一条连接时按钮不展开列表 */
+  const [connOpen, setConnOpen] = useState(false)
 
   /**
    * 哪几个项目是展开的。默认把当前项目展开：进来看得到自己正在用的那条。
@@ -163,6 +168,50 @@ export const AgentSider = ({
       onCollapse={onCollapse}
       onNewChat={() => onNewSession(scopeID)}
     >
+      {connections.length > 0 ? (
+        <div className={styles.connSwitch}>
+          <button
+            type="button"
+            className={styles.connCurrent}
+            aria-expanded={connOpen}
+            onClick={() => {
+              if (connections.length > 1) setConnOpen((open) => !open)
+            }}
+          >
+            <span
+              className={`${styles.connDot} ${
+                connections.find((conn) => conn.id === connID)?.online ? styles.connDotOn : ''
+              }`}
+            />
+            <span className={styles.connName}>
+              {connections.find((conn) => conn.id === connID)?.name ?? connID}
+            </span>
+            {connections.length > 1 ? <IconChevronDownOutline14 /> : null}
+          </button>
+          {connOpen && connections.length > 1 ? (
+            <div className={styles.connList}>
+              {connections.map((conn) => (
+                <button
+                  key={conn.id}
+                  type="button"
+                  className={`${styles.connItem} ${conn.id === connID ? styles.connItemActive : ''}`}
+                  onClick={() => {
+                    setConnOpen(false)
+                    if (conn.id !== connID) void switchConn(conn.id)
+                  }}
+                >
+                  <span className={`${styles.connDot} ${conn.online ? styles.connDotOn : ''}`} />
+                  <span className={styles.connName}>{conn.name}</span>
+                  {conn.online ? null : (
+                    <span className={styles.connOffline}>{t('agentConnOffline')}</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {projectsError ? <div className={styles.errorBar}>{projectsError}</div> : null}
 
       {recent.length === 0 ? null : (

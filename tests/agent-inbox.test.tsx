@@ -24,6 +24,8 @@ const apiMock = vi.hoisted(() => ({
   listInbox: vi.fn(),
   // refreshSnapshot 里 Promise.allSettled 的参数是求值即调用的：
   // 少一个 mock 会同步抛错，四个请求就一个都不会发出去
+  setActiveConn: vi.fn(),
+  listConnections: vi.fn(async () => []),
   listMessages: vi.fn(),
   listAgents: vi.fn(),
   listProfiles: vi.fn(),

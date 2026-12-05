@@ -571,8 +571,13 @@ const ROUTES = [
  * 返回 false 表示不属于本处理器（交给下游），与 authHandler 的约定一致。
  */
 export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
-  const baseUrl = stripSlash(opts.baseUrl ?? 'http://127.0.0.1:4091')
-  const token = (opts.token ?? '').trim()
+  // 多连接：请求头 X-Study-Conn 选后端；不带或为空走默认连接
+  const connections =
+    Array.isArray(opts.connections) && opts.connections.length > 0
+      ? opts.connections
+      : [{ id: 'default', name: '默认', baseUrl: opts.baseUrl ?? 'http://127.0.0.1:4091', token: opts.token ?? '' }]
+  const byId = new Map(connections.map((conn) => [conn.id, conn]))
+  const defaultId = opts.defaultId ?? connections[0].id
   const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const prefix = '/api/agent'
 
@@ -597,6 +602,16 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
       sendJson(response, 400, { error: target.invalid })
       return true
     }
+    // 连接必须在表里：客户端不能自带目标地址
+    const requested = String(request.headers['x-study-conn'] ?? '').trim() || defaultId
+    const conn = byId.get(requested)
+    if (!conn) {
+      sendJson(response, 404, { error: `未知连接：${requested}` })
+      return true
+    }
+    const baseUrl = stripSlash(conn.baseUrl)
+    const token = (conn.token ?? '').trim()
+
     const upstreamUrl = `${baseUrl}${target.path}${target.query ? `?${target.query}` : ''}`
 
     const headers = { Accept: request.headers.accept ?? '*/*' }

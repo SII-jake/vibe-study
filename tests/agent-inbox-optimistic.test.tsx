@@ -39,6 +39,8 @@ const apiMock = vi.hoisted(() => ({
   readWorkspaceFile: vi.fn(),
   guideInboxItem: vi.fn(),
   removeInboxItem: vi.fn(),
+  setActiveConn: vi.fn(),
+  listConnections: vi.fn(async () => []),
   listMessages: vi.fn(),
 }))
 

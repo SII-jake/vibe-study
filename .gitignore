@@ -5,6 +5,7 @@ dist
 .DS_Store
 .shots
 server/.env
+server/connections.json
 eval/reports/
 *.jks
 android/keystore.properties

@@ -187,3 +187,11 @@ export type PermissionRequest = {
   metadata?: Record<string, unknown>
   tool?: { messageID?: string; callID?: string }
 }
+
+/** 一个可切换的 Synergy 后端（由服务端 connections.json 定义）。 */
+export type AgentConnection = {
+  id: string
+  name: string
+  online: boolean
+  latencyMs: number
+}

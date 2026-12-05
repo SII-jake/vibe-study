@@ -15,7 +15,7 @@ import type { AgentCommand, AgentModelOption, AgentOption, ControlProfileOption 
 import { resolveAgentChoice } from './parts.js'
 import { buildMessageParts, type DraftAttachment } from './attachments.js'
 import type { AgentQuote } from './quote.js'
-import type { AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
+import type { AgentConnection, AgentProject, AgentSessionStatusMap, AgentSessionSummary } from './types.js'
 
 /** 一个会话的草稿：还没发出去的文字与附件。 */
 export type AgentDraft = {
@@ -36,9 +36,25 @@ export type AgentDraft = {
 export const draftKeyOf = (state: { sessionID: string; draft: boolean; scopeID: string }) =>
   state.sessionID !== '' ? state.sessionID : state.draft ? `draft:${state.scopeID}` : ''
 
-/** 导航记忆：只记 id，不存消息。 */
-const LAST_SCOPE_KEY = 'agent:last-scope'
-const LAST_SESSION_KEY = 'agent:last-session'
+/**
+ * 导航记忆：只记 id，不存消息。
+ *
+ * 必须按连接分键：不同后端各有自己的 scopeID / sessionID，混用会拿 A 的 id
+ * 去 B 查。默认连接沿用旧键，老用户的记忆不丢。
+ */
+const LAST_CONN_KEY = 'agent:last-conn'
+const lastScopeKey = (conn: string) =>
+  conn === 'default' ? 'agent:last-scope' : `agent:${conn}:last-scope`
+const lastSessionKey = (conn: string) =>
+  conn === 'default' ? 'agent:last-session' : `agent:${conn}:last-session`
+
+const readLocal = (key: string) => {
+  try {
+    return window.localStorage.getItem(key) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 const writeLocal = (key: string, value: string) => {
   try {
@@ -50,6 +66,9 @@ const writeLocal = (key: string, value: string) => {
 }
 
 export type AgentState = {
+  /** 当前连接（服务端 connections.json 里的一条） */
+  connID: string
+  connections: AgentConnection[]
   /** 项目列表（/scope） */
   projects: AgentProject[]
   projectsLoading: boolean
@@ -115,6 +134,10 @@ export type AgentState = {
   /** 连接状态：离线时顶部给出提示，但不阻塞浏览已有内容 */
   connectivity: 'unknown' | 'live' | 'offline'
 
+  /** 拉连接列表并探测在线状态 */
+  loadConnections: () => Promise<void>
+  /** 切后端：清会话、重拉项目与最近，再恢复该连接上次的项目 */
+  switchConn: (id: string) => Promise<void>
   loadProjects: () => Promise<void>
   loadModels: (scopeID: string, query?: string) => Promise<void>
   setModel: (model: { providerID: string; modelID: string }) => Promise<boolean>
@@ -208,6 +231,8 @@ const closeSource = () => {
 }
 
 export const useAgentStore = create<AgentState>((set, get) => ({
+  connID: readLocal(LAST_CONN_KEY) || 'default',
+  connections: [],
   projects: [],
   projectsLoading: false,
   projectsError: null,
@@ -236,6 +261,47 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   commands: [],
   error: null,
   connectivity: 'unknown',
+
+  loadConnections: async () => {
+    try {
+      const connections = await api.listConnections()
+      set({ connections })
+      // 服务端删掉了当前连接：退回第一条，别让界面停在一个不存在的后端上
+      const current = get().connID
+      if (connections.length > 0 && !connections.some((item) => item.id === current)) {
+        await get().switchConn(connections[0].id)
+      }
+    } catch (cause) {
+      set({ error: cause instanceof Error ? cause.message : String(cause) })
+    }
+  },
+
+  switchConn: async (id) => {
+    if (id === get().connID) return
+    // 切后端等于换了一整套 scope/session 空间：在途响应全部作废
+    generation += 1
+    closeSource()
+    api.setActiveConn(id)
+    writeLocal(LAST_CONN_KEY, id)
+    set({
+      connID: id,
+      sessionID: '',
+      session: null,
+      scopeID: '',
+      draft: false,
+      error: null,
+      recent: [],
+      recentUnread: 0,
+      sessions: [],
+      sessionsByScope: {},
+      sessionStatus: {},
+      projects: [],
+    })
+    await Promise.all([get().loadProjects(), get().loadRecent()])
+    // 恢复这个后端上次打开的项目；没有就停在空态让用户自己选
+    const scope = readLocal(lastScopeKey(id))
+    if (scope !== '') await get().openScope(scope)
+  },
 
   loadProjects: async () => {
     set({ projectsLoading: true, projectsError: null })
@@ -452,7 +518,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
 
   openScope: async (scopeID) => {
     const seq = ++scopeGeneration
-    writeLocal(LAST_SCOPE_KEY, scopeID)
+    writeLocal(lastScopeKey(get().connID), scopeID)
     set({ scopeID, sessionsLoading: true })
     // agent 清单按项目取（上游 /agent 认 scopeID），换项目要跟着刷新
     void get().loadAgents(scopeID)
@@ -493,8 +559,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     statusFromEvent.delete(sessionID)
     // 空手计数同理：重进会话等于重新开始观察，不继承上次留下的次数
     missingFromTable.delete(sessionID)
-    writeLocal(LAST_SCOPE_KEY, scopeID)
-    writeLocal(LAST_SESSION_KEY, sessionID)
+    writeLocal(lastScopeKey(get().connID), scopeID)
+    writeLocal(lastSessionKey(get().connID), sessionID)
     // 命令清单跟着会话所属项目走。只在 openScope 里加载会漏：从「最近」或
     // 直接进会话时不经过 openScope，输入框的斜杠菜单就是空的（真机复现 2026-12-03）
     void get().loadCommands(scopeID)
@@ -711,7 +777,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // 关掉当前会话（含草稿）：草稿不能跟着跨项目，否则切换后仍停在"可发首条"的状态
     generation += 1
     closeSource()
-    writeLocal(LAST_SESSION_KEY, '')
+    writeLocal(lastSessionKey(get().connID), '')
     set({ sessionID: '', draft: false, session: null, error: null })
   },
 
@@ -720,8 +786,8 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // generation 递增让在途的快照/详情回调作废——上一个会话的响应不能落进草稿。
     generation += 1
     closeSource()
-    writeLocal(LAST_SCOPE_KEY, scopeID)
-    writeLocal(LAST_SESSION_KEY, '')
+    writeLocal(lastScopeKey(get().connID), scopeID)
+    writeLocal(lastSessionKey(get().connID), '')
     /**
      * 草稿态换项目时把草稿带过去。
      *
@@ -966,6 +1032,8 @@ async function refreshSnapshot(sessionID: string, scopeID: string, token: number
 /** 进入实验区时调用：并行拉项目与最近列表。 */
 export const initAgent = async () => {
   const state = useAgentStore.getState()
+  // 先让请求层知道当前连接，后面所有请求才带得上 X-Study-Conn
+  api.setActiveConn(state.connID)
   // agent 与档位清单与项目列表并行拉：它们只在有 scopeID 时才有意义，
   // 而 scopeID 要么来自上次本地记录、要么等用户点项目，故先按当前值拉一次，
   // openScope 时再补。
@@ -976,4 +1044,5 @@ export const initAgent = async () => {
     // 不带作用域也拉：清单与具体项目无关，缺了它选择器就是灰的
     state.loadAgents(state.scopeID),
   ])
+  void state.loadConnections()
 }

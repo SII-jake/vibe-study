@@ -186,6 +186,8 @@ export const zh = {
   agentNewSessionInProject: '在「{name}」下新建对话',
   agentEmptyHint: '让它做点什么，比如下载一个仓库看看结构。',
   agentCommands: '命令',
+  agentConnOffline: '离线',
+  agentConnSwitch: '切换后端',
   agentOutlineHint: '你问过的',
   agentOutlineTitle: '你问过的',
   agentOutlineEmpty: '还没有你说过的话',

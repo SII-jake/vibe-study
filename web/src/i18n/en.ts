@@ -197,6 +197,8 @@ export const en = {
   agentNewSessionInProject: 'New chat in “{name}”',
   agentEmptyHint: 'Ask it to do something, e.g. clone a repo and inspect it.',
   agentCommands: 'Commands',
+  agentConnOffline: 'Offline',
+  agentConnSwitch: 'Switch backend',
   agentOutlineHint: 'Your messages',
   agentOutlineTitle: 'Your messages',
   agentOutlineEmpty: 'Nothing from you yet',

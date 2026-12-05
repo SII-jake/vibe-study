@@ -6,6 +6,7 @@
  */
 import type { AgentAsset, MessagePartInput } from './attachments.js'
 import type {
+  AgentConnection,
   AgentInboxItem,
   AgentProject,
   AgentRecentResult,
@@ -26,11 +27,28 @@ async function readError(response: Response): Promise<string> {
   return `请求失败（${response.status}）`
 }
 
+/**
+ * 当前连接：请求头里带 X-Study-Conn，服务端据此选后端。
+ *
+ * 放模块级变量而不是 store：api 是纯函数层，反向依赖 store 会成环。
+ * 切换连接时由 store 调 setActiveConn 同步。
+ */
+let activeConn = ''
+export const setActiveConn = (id: string) => {
+  activeConn = id
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, init)
+  const headers = new Headers(init?.headers)
+  if (activeConn !== '') headers.set('X-Study-Conn', activeConn)
+  const response = await fetch(path, { ...init, headers })
   if (!response.ok) throw new Error(await readError(response))
   return (await response.json()) as T
 }
+
+/** 连接列表：前端切换后端用。 */
+export const listConnections = (): Promise<AgentConnection[]> =>
+  requestJson<AgentConnection[]>('/api/connections')
 
 /** 项目列表（上游 /scope）。 */
 export const listProjects = (): Promise<AgentProject[]> =>
