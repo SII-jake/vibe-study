@@ -68,6 +68,13 @@ export const SessionView = ({
   // 追问树面板（decisions/2026-11-25-ask-tree-navigator.md）：追问一多只能沿
   // 引子卡逐层进出，找不回之前的分支；面板摊开整棵树、标出当前位置、点即跳转。
   const [askTreeOpen, setAskTreeOpen] = useState(false)
+  /**
+   * 右栏收起（用户 2026-12-06）。
+   *
+   * 最子一层没有子对话时，右栏只剩空态占位、没有可关的叉，中间 lane 被挤到
+   * 半宽。允许手动收起只留中间 lane；起草时自动恢复（起草位就在右栏）。
+   */
+  const [rightCollapsed, setRightCollapsed] = useState(false)
   // 返回键分层要同步读"面板是否开着"，事件回调闭包里拿不到最新 state
   const askTreeOpenRef = useRef(false)
   askTreeOpenRef.current = askTreeOpen
@@ -105,6 +112,7 @@ export const SessionView = ({
     setAskSelection(null)
     setReturnAnchor(null)
     setAskTreeOpen(false)
+    setRightCollapsed(false)
   }, [session.id, sessionRootId])
   // 桌面起草时中栏宽度的量取锚点；clientWidth 在挂载后才有值
   const containerRef = useRef<HTMLDivElement>(null)
@@ -250,8 +258,14 @@ export const SessionView = ({
   // 轨道激活（§二.1 视口永框最后两格的桌面常态）：pane 状态非默认即铺轨——
   // 起草中、右栏有子对话、或中栏已下潜离主线根（嵌套/promote/goBack 之后）。
   // 默认态（主线根 + 无右栏 + 不起草）保持单栏，不引入多余布局。
+  useEffect(() => {
+    if (desktopDraft) setRightCollapsed(false)
+  }, [desktopDraft])
   const desktopTrack =
-    !isMobile && (desktopDraft || pane.rightNodeId !== null || pane.centerNodeId !== sessionRootId)
+    !isMobile &&
+    (desktopDraft ||
+      pane.rightNodeId !== null ||
+      (!rightCollapsed && pane.centerNodeId !== sessionRootId))
   // lane 序列纯计算（§二.1 + 附录）：从 centerNodeId 沿 ask 锚点爬回主线根，
   // 再加右栏（子对话位或草稿占位）。pane 状态只存两个节点 id，链不另存。
   const centerPath = laneAncestors(session, pane.centerNodeId)
@@ -481,6 +495,14 @@ export const SessionView = ({
               />
               ) : (
                 <div className={styles.draftEmpty} data-draft-empty>
+                  <button
+                    type="button"
+                    className={styles.draftEmptyClose}
+                    aria-label="收起右栏"
+                    onClick={() => setRightCollapsed(true)}
+                  >
+                    ✕
+                  </button>
                   选中一段文字，就能在这里开一条新的追问
                 </div>
               )
@@ -489,6 +511,9 @@ export const SessionView = ({
             return lane.nodeId ? renderConversationLane(lane.nodeId, 'main') : null
           }}
         />
+      ) : pane.centerNodeId && pane.centerNodeId !== sessionRootId ? (
+        // 收起右栏后只留中间 lane；中栏已下潜时不能退回主线
+        renderConversationLane(pane.centerNodeId, 'main')
       ) : (
         <MessageList
           session={session}

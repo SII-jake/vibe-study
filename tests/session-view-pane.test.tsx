@@ -313,6 +313,39 @@ describe('四条 pane 规则闭环：卡进右栏 → 嵌套下潜 → 返回 �
   }, 20000)
 })
 
+
+  it('最子一层右栏空态可以收起，只留中间 lane', async () => {
+    const session = await seedStore(nestedSession())
+    act(() => {
+      root.render(<SessionView session={session} siderCollapsed={false} />)
+    })
+
+    // 下潜到最深层：卡进右栏，再从右栏点卡嵌套下潜
+    const card1 = container.querySelector<HTMLButtonElement>('[data-ask-card]')!
+    act(() => { card1.click() })
+    const right = container.querySelector('[data-right-pane]')!
+    const card2 = right.querySelector<HTMLButtonElement>('[data-ask-card]')!
+    act(() => { card2.click() })
+    expect(container.querySelectorAll('[data-lane]').length).toBe(3)
+
+    // ✕ 关掉右栏子对话：右栏回空态，但空态没有叉，收不起来
+    const closeBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === '✕')!
+    act(() => { closeBtn.click() })
+    expect(container.textContent).toContain('选中一段文字')
+
+    // 空态里的收起按钮：轨道消失，只剩中栏，且仍是当前追问层不是主线
+    const collapse = [...container.querySelectorAll('button')].find(
+      (b) => b.getAttribute('aria-label') === '收起右栏',
+    ) as HTMLButtonElement | undefined
+    expect(collapse).toBeTruthy()
+    act(() => { collapse!.click() })
+
+    expect(container.querySelector('[data-track]')).toBeNull()
+    expect(container.querySelectorAll('[data-lane]').length).toBe(0)
+    expect(container.textContent).toContain('子答一。')
+    expect(container.textContent).not.toContain('主线一。')
+  }, 20000)
+
 // 第五步（decisions/2026-11-19 §二.5）：被选过的原文片段常驻下划线 + 片段下
 // 引子卡（💬 + 追问摘要 + "N 条追问 ›"）；返回父层时来源锚点高亮为"返回到这里"。
 describe('片段级引子卡 + 下划线 + 返回到这里高亮（第五步）', () => {

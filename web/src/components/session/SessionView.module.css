@@ -131,3 +131,25 @@
   font-size: 12px;
   cursor: pointer;
 }
+
+/* 右栏空态（最子一层没有子对话）：给一个叉收起右栏，只留中间 lane */
+.draftEmpty {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+}
+
+.draftEmptyClose {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
