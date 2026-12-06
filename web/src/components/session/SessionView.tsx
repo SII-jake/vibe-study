@@ -359,7 +359,7 @@ export const SessionView = ({
                   tone="primary"
                   icon={<IconAskTreeOutline20 />}
                   aria-label="查看追问树"
-                  onClick={() => setAskTreeOpen(true)}
+                  onClick={() => setAskTreeOpen((open) => !open)}
                 />
               ) : null}
             </>
@@ -384,7 +384,7 @@ export const SessionView = ({
             <button
               type="button"
               className={styles.headerBack}
-              onClick={() => setAskTreeOpen(true)}
+              onClick={() => setAskTreeOpen((open) => !open)}
             >
               追问树
             </button>

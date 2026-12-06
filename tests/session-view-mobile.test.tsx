@@ -191,6 +191,25 @@ describe('手机端点引子卡 + 追问消息呈现（真机反馈修复）', (
     expect(container.textContent).not.toMatch(/1\s*\/\s*2/)
   }, 20000)
 
+
+  it('追问树入口是 toggle：再点一次收面板，不然最后一级关不掉', async () => {
+    const session = await seedStore(askedSession())
+    act(() => {
+      root.render(<SessionView session={session} siderCollapsed={false} />)
+    })
+    const entry = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === '追问树' || b.getAttribute('aria-label') === '查看追问树',
+    ) as HTMLButtonElement | undefined
+    expect(entry).toBeTruthy()
+
+    act(() => { entry!.click() })
+    // 面板是 Modal，portal 到 body；展开按钮是面板建树成功的锚点
+    expect(document.body.querySelector('[data-ask-tree-expand-all]')).toBeTruthy()
+
+    act(() => { entry!.click() })
+    expect(document.body.querySelector('[data-ask-tree-expand-all]')).toBeNull()
+  }, 20000)
+
   it('追问的用户消息不再整段原样粘贴系统前缀（④）——只显示我的问题', async () => {
     const session = await seedStore(askedSession())
     act(() => {
