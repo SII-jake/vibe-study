@@ -6,6 +6,8 @@
  * 这里负责识别这种链接，并把它翻译成"读工作区文件"的请求参数。
  */
 
+import { getActiveConn } from './api.js'
+
 /** 工作区身份：读文件的三要素之一。 */
 export type AgentWorkspaceRef = { id: string; generation: number } | null
 
@@ -71,6 +73,10 @@ export function buildRawFileUrl(
     workspaceGeneration: String(workspace.generation),
     path,
   })
+  // 下载地址会被原生壳/浏览器直接请求，带不了 X-Study-Conn：把连接放进查询串，
+  // 否则多连接下永远打到默认后端，别的后端的文件下不了（用户 2026-12-06）。
+  const conn = getActiveConn()
+  if (conn !== '') params.set('conn', conn)
   return `/api/agent/files/raw?${params.toString()}`
 }
 
