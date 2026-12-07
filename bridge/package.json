@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "server": "bun src/server.ts",
-    "worker": "bun src/worker.ts",
+    "client": "bun src/client.ts",
     "test": "bun test/e2e.ts",
     "server:node": "node src/server.mjs",
     "test:node": "bun test/e2e-node.ts",

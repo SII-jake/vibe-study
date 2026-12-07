@@ -9,9 +9,9 @@
                     │ HTTP loopback
                     ▼
               http://127.0.0.1:4091     ← bridge server (Node, src/server.mjs)
-                    │ wss（worker 主动拨出，BRIDGE_TOKEN 鉴权）
+                    │ wss（client 主动拨出，BRIDGE_TOKEN 鉴权）
                     ▼
-              bridge worker (内网机器, Bun)
+              bridge client (内网机器, Bun)
                     │ HTTP loopback
                     ▼
               Synergy Runtime http://127.0.0.1:4096
@@ -145,7 +145,7 @@ CREATE TABLE chat_sessions (
 
 | 现象 | 含义 | 处理 |
 |---|---|---|
-| `502 {"error":"tunnel not connected"}` | 内网 worker 离线 | 提示"主机离线"；worker 重连后自动恢复，chatbot 直接重试原请求即可 |
+| `502 {"error":"tunnel not connected"}` | 内网 client 离线 | 提示"主机离线"；client 重连后自动恢复，chatbot 直接重试原请求即可 |
 | `502 {"error":"target unreachable"}` | 隧道在，但 synergy runtime 未运行 | 提示 synergy 未启动 |
 | prompt 后事件流没有任何 `message.part.updated` | common 兜底：120s 后查 `session.statuses()` | busy→继续等；idle→拉消息页补发尾部；error→上报 |
 | `401 {"name":"Unauthorized"}` | synergy 开了 token 而 chatbot 没带对 | 检查 `SYNERGY_SERVER_TOKEN` |
@@ -155,8 +155,8 @@ CREATE TABLE chat_sessions (
 - bridge server 已 `BIND=127.0.0.1`：公网直扫 4091 不通（已验证超时）；
 - nginx 只反代 `location /synergy-tunnel`（WS 升级 + `BRIDGE_TOKEN` 握手鉴权），Synergy API 路径公网 404（已验证）；
 - chatbot 与 4091 同机回环通信，**禁止**为调试临时把 4091 绑到 0.0.0.0；
-- 密钥分层：`BRIDGE_TOKEN`（worker↔server）、`SYNERGY_SERVER_TOKEN`（chatbot→synergy，可选）、chatbot 用户鉴权三者独立，都不进手机端；
-- `testabcd` 为测试期弱密钥，上线前换成 `openssl rand -hex 24` 级别的随机串并同步更新 worker 启动命令。
+- 密钥分层：`BRIDGE_TOKEN`（client↔server）、`SYNERGY_SERVER_TOKEN`（chatbot→synergy，可选）、chatbot 用户鉴权三者独立，都不进手机端；
+- `testabcd` 为测试期弱密钥，上线前换成 `openssl rand -hex 24` 级别的随机串并同步更新 client 启动命令。
 
 ## 9. 运维命令（当前部署）
 
@@ -165,14 +165,14 @@ CREATE TABLE chat_sessions (
 cd synergy-bridge
 BRIDGE_TOKEN=<token> PORT=4091 BIND=127.0.0.1 npm run server:node
 
-# 内网侧 worker（当前 token 已轮换为 300d…6f4）
+# 内网侧 client（当前 token 已轮换为 300d…6f4）
 cd synergy-bridge
 BRIDGE_URL=wss://8.153.198.42:18004/synergy-tunnel \
 BRIDGE_TOKEN=<token> TARGET_URL=http://127.0.0.1:4096 \
-NODE_TLS_REJECT_UNAUTHORIZED=0 bun src/worker.ts
+NODE_TLS_REJECT_UNAUTHORIZED=0 bun src/client.ts
 ```
 
-注意：VPS 证书为自签 IP 证书，worker 链路需 `NODE_TLS_REJECT_UNAUTHORIZED=0`（仅限机器到机器此链路）；chatbot 到 4091 是纯回环 HTTP 不涉及证书。生产建议给 VPS 配域名 + 正式证书后移除该环境变量。
+注意：VPS 证书为自签 IP 证书，client 链路需 `NODE_TLS_REJECT_UNAUTHORIZED=0`（仅限机器到机器此链路）；chatbot 到 4091 是纯回环 HTTP 不涉及证书。生产建议给 VPS 配域名 + 正式证书后移除该环境变量。
 
 ## 10. 参考文件
 
@@ -180,5 +180,5 @@ NODE_TLS_REJECT_UNAUTHORIZED=0 bun src/worker.ts
 |---|---|
 | `packages/sdk/openapi.json` | Synergy 全量 REST 契约（本说明所有端点出处） |
 | `packages/sdk/js/example/example.ts` | SDK 最小完整示例（含 managed 模式） |
-| `synergy-bridge/src/server.mjs` / `worker.ts` | 隧道两端实现 |
+| `synergy-bridge/src/server.mjs` / `client.ts` | 隧道两端实现 |
 | `synergy-bridge/README.md` | 隧道自身运维说明 |

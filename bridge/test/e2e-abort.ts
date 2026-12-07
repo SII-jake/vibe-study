@@ -1,4 +1,4 @@
-// E2E: 客户端断开 SSE 后，worker 到上游的连接必须被取消。
+// E2E: 客户端断开 SSE 后，client 到上游的连接必须被取消。
 // Run: bun test/e2e-abort.ts
 //
 // 这条守的是 2026-12-02 的真故障：GET 请求在 fetch 之前就把自己的 abort 收据
@@ -34,7 +34,7 @@ function fakeTarget() {
         closed = true;
         openSSE -= 1;
       };
-      // 客户端（= worker）断开时上游会收到 abort
+      // 客户端（= client）断开时上游会收到 abort
       req.signal.addEventListener("abort", close);
 
       const stream = new ReadableStream({
@@ -120,7 +120,7 @@ async function main() {
     }),
   );
   procs.push(
-    spawn(["bun", "src/worker.ts"], {
+    spawn(["bun", "src/client.ts"], {
       env: {
         ...env,
         BRIDGE_URL: `ws://127.0.0.1:${SERVER_PORT}/synergy-tunnel`,

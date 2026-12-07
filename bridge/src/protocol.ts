@@ -1,8 +1,8 @@
-// HTTP-over-WebSocket tunnel framing, shared by server (VPS) and worker (LAN).
+// HTTP-over-WebSocket tunnel framing, shared by server (VPS) and client (LAN).
 // One logical HTTP exchange per numeric `id`, multiplexed over a single tunnel WS.
 
 export type Frame =
-  // server -> worker: start a request. `path` includes query string.
+  // server -> client: start a request. `path` includes query string.
   | {
       t: "req";
       id: number;
@@ -12,7 +12,7 @@ export type Frame =
     }
   // both directions: streamed body bytes (base64). `end: true` terminates that direction.
   | { t: "body"; id: number; chunk?: string; end?: boolean }
-  // worker -> server: response head
+  // client -> server: response head
   | { t: "res"; id: number; status: number; headers: Record<string, string> }
   // both directions: tear down an in-flight exchange
   | { t: "abort"; id: number }

@@ -3,7 +3,7 @@
 ## 背景
 
 手机端 Agent 早上突然不可用：nginx 正常收到请求、vibe-study 后端也正常，
-但所有 `/api/agent/*` 卡到超时。排查后故障点在 `synergy-bridge` —— 内网侧 worker
+但所有 `/api/agent/*` 卡到超时。排查后故障点在 `synergy-bridge` —— 内网侧 client
 的 GET 请求在 `fetch` 之前就把自己的 abort 收据从 `inflight` 删掉了，于是 server
 端在客户端断开时发来的 `{t:"abort"}` 找不到条目、`abort()` 永不执行。每断一次 SSE
 就漏一条到 Synergy 的上游连接，攒满 256 条把连接池占死，之后所有请求都在等空闲连接。
@@ -16,7 +16,7 @@
 
 - 把 bridge 的源码、测试、文档、依赖锁整体搬进 `bridge/`，成为本仓库的一部分。
 - 不为 bridge 引入本仓库的前端工具链（rspack/vitest 都不管它）。
-- 不改协议、不改部署拓扑：仍然 VPS 侧跑 `server.mjs`，内网侧跑 `worker.ts`。
+- 不改协议、不改部署拓扑：仍然 VPS 侧跑 `server.mjs`，内网侧跑 `client.ts`。
 - 不在这次搬迁里顺手改行为；唯一的代码改动是把上面那个泄漏修复一起带进来。
 
 ## 考虑过的备选
@@ -38,9 +38,9 @@ bridge/
   src/protocol.ts      帧协议（req/body/res/abort/ping/pong）
   src/server.ts        VPS 反向代理，Bun 版
   src/server.mjs       VPS 反向代理，Node 版（现网用的就是这个）
-  src/worker.ts        内网转发；断线重连、心跳、客户端断开时取消上游
-  test/e2e.ts          Bun server + Bun worker
-  test/e2e-node.ts     Node server + Bun worker
+  src/client.ts        内网转发；断线重连、心跳、客户端断开时取消上游
+  test/e2e.ts          Bun server + Bun client
+  test/e2e-node.ts     Node server + Bun client
   test/e2e-abort.ts    断开 SSE 后上游流必须被取消（本次故障的回归）
   docs/chatbot-dev-guide.md
   README.md
@@ -49,7 +49,7 @@ bridge/
 `package.json` 与 `bun.lock` 一并带过来，依赖仍只有 `ws`。
 `bridge/node_modules` 被根 `.gitignore` 的 `node_modules` 规则覆盖，不进仓库。
 
-三条 e2e 都用真进程跑（假 Synergy 目标 + 真 server + 真 worker），
+三条 e2e 都用真进程跑（假 Synergy 目标 + 真 server + 真 client），
 `test:abort` 用「上游还开着几条 SSE」做断言，而不是数 socket ——
 socket 数量受 keep-alive 影响不稳定，而"上游这条流有没有被取消"才是要守的不变量。
 已验证它在修复前会红（上游残留 1 → 6 条），修复后退出码 0。
@@ -60,8 +60,8 @@ socket 数量受 keep-alive 影响不稳定，而"上游这条流有没有被取
   `cd` 进仓库再跑，而不是改 `package.json` 里的相对路径：
   - VPS：`~/.config/synergy-bridge/start_service.sh`（tmux 会话 `bridge`）——
     注入 nvm 的 node 到 PATH → `cd ~/workspace/vibe-study/bridge` → 循环 `node src/server.mjs`。
-  - 内网：`~/.config/synergy-bridge/start_worker.sh`（tmux 会话 `bridge-worker`）——
-    从 VPS 取 token → `cd /mnt/local-disk/yjzhou/code/vibe-study/bridge` → 循环 `bun run src/worker.ts`。
+  - 内网：`~/.config/synergy-bridge/start_client.sh`（tmux 会话 `bridge-client`）——
+    从 VPS 取 token → `cd /mnt/local-disk/yjzhou/code/vibe-study/bridge` → 循环 `bun run src/client.ts`。
 
   启动器刻意放在仓库**外面**：仓库会被 `git reset --hard && git pull` 冲洗，
   脚本留在里面会被冲掉；token 单独放 `~/.config/synergy-bridge/env`（权限 600），

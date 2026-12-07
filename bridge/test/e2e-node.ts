@@ -1,4 +1,4 @@
-// E2E with the Node.js server (VPS side) spawning under `node`, worker under `bun`.
+// E2E with the Node.js server (VPS side) spawning under `node`, client under `bun`.
 // Run: bun test/e2e-node.ts
 
 import { spawn, type Subprocess } from "bun"
@@ -71,7 +71,7 @@ async function main() {
     }),
   )
   procs.push(
-    spawn(["bun", "src/worker.ts"], {
+    spawn(["bun", "src/client.ts"], {
       env: {
         ...process.env,
         BRIDGE_URL: `ws://127.0.0.1:${SERVER_PORT}/synergy-tunnel`,

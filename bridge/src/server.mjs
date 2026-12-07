@@ -2,7 +2,7 @@
 //
 // 一个 server 实例可以同时接多条隧道：WS 路径 `/synergy-tunnel` 是默认隧道，
 // `/synergy-tunnel-<name>` 是命名隧道；HTTP 走 `/t/<name>/...` 前缀（不带前缀
-// 走默认）。加一台 Synergy 机因此不需要新开端口、不用改 nginx，只多一个 worker。
+// 走默认）。加一台 Synergy 机因此不需要新开端口、不用改 nginx，只多一个 client。
 //
 // Requires only the `ws` package:  npm install ws
 // Run:
@@ -46,7 +46,7 @@ function toNodeHeaders(obj) {
   return out
 }
 
-/** 隧道名 → worker WebSocket；默认隧道用空串。 */
+/** 隧道名 → client WebSocket；默认隧道用空串。 */
 const tunnels = new Map()
 /** 在途交换：id -> { res, done, queue, paused, tunnel } */
 const pending = new Map()

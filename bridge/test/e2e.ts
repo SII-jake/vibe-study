@@ -1,4 +1,4 @@
-// End-to-end: fake Synergy target + bridge server + bridge worker + proxied requests.
+// End-to-end: fake Synergy target + bridge server + bridge client + proxied requests.
 // Run: bun test/e2e.ts
 
 import { spawn, type Subprocess } from "bun";
@@ -76,7 +76,7 @@ async function main() {
     }),
   );
   procs.push(
-    spawn(["bun", "src/worker.ts"], {
+    spawn(["bun", "src/client.ts"], {
       env: {
         ...env,
         BRIDGE_URL: `ws://127.0.0.1:${SERVER_PORT}/synergy-tunnel`,

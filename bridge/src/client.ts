@@ -38,7 +38,7 @@ interface Exchange {
  * 每一种交换都必须在这里留一条——包括没有请求体的 GET。这里存的不只是 body 流，
  * 更是 abort 收据：服务器端在客户端断开时发来的 {t:"abort"} 靠它才找得到要取消
  * 哪个 fetch。旧实现对 GET 直接删掉条目（见 handleReq 的历史注释），导致 SSE
- * 客户端一断，worker 到上游的流永远不取消，连接持续泄漏直到占满连接池。
+ * 客户端一断，client 到上游的流永远不取消，连接持续泄漏直到占满连接池。
  */
 const inflight = new Map<number, Exchange>();
 let ws: WebSocket | null = null;
@@ -173,13 +173,13 @@ function connect() {
 
 function bind() {
   ws!.onopen = () => {
-    console.log("[worker] tunnel connected");
+    console.log("[client] tunnel connected");
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => send({ t: "ping", ts: Date.now() }), 25_000);
   };
   ws!.onmessage = (ev) => void onFrame(ev.data as string);
   ws!.onclose = (ev) => {
-    console.log(`[worker] tunnel closed (${ev.code})`, "retrying…");
+    console.log(`[client] tunnel closed (${ev.code})`, "retrying…");
     teardown();
     setTimeout(connect, 1000);
   };
@@ -198,5 +198,5 @@ function teardown() {
   ws = null;
 }
 
-console.log(`[worker] dialing ${BRIDGE_URL} -> ${TARGET_URL}`);
+console.log(`[client] dialing ${BRIDGE_URL} -> ${TARGET_URL}`);
 connect();

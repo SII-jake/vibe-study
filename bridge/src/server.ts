@@ -1,13 +1,13 @@
-// VPS side: reverse proxies a local HTTP port to whichever worker holds the tunnel.
+// VPS side: reverse proxies a local HTTP port to whichever client holds the tunnel.
 //
 // 一个实例可同时接多条隧道：WS `/synergy-tunnel` 是默认，`/synergy-tunnel-<name>`
 // 是命名隧道；HTTP 走 `/t/<name>/...`（不带前缀走默认）。加一台 Synergy 机
-// 不用新开端口、不用改 nginx，只多一个 worker。
+// 不用新开端口、不用改 nginx，只多一个 client。
 //
 // Env:
 //   PORT          listen port for chatbot traffic (default 4091)
 //   BIND          listen address (default 127.0.0.1 — keep loopback on the VPS)
-//   BRIDGE_TOKEN  required; workers must present it as Bearer on the tunnel path
+//   BRIDGE_TOKEN  required; clients must present it as Bearer on the tunnel path
 
 import { decode, encode, filterHeaders, unb64, type Frame } from "./protocol";
 
@@ -170,7 +170,7 @@ function onWorkerFrame(tunnel: string, frame: Frame) {
   if (frame.t === "abort") {
     p.done = true;
     pending.delete(frame.id);
-    p.fail(new Error("exchange aborted by worker"));
+    p.fail(new Error("exchange aborted by client"));
   }
 }
 
