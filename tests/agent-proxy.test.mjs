@@ -271,6 +271,35 @@ describe('Synergy 转发白名单', () => {
   })
 
 
+
+  it('未登记的连接 id 自动落到 bridge 的 /t/<id>（不用改连接表）', async () => {
+    const upstream = await startUpstream((request, response) => json(response, 200, { from: 'mac' }))
+    const proxy = await startProxy(
+      createAgentProxyHandler({ baseUrl: upstream.baseUrl }, fetch),
+    )
+    closers.push(upstream.server, proxy.server)
+
+    const response = await fetch(`${proxy.origin}/api/agent/assets/a.png?conn=mac`)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ from: 'mac' })
+    // 动态连接按命名隧道约定拼 /t/mac
+    expect(upstream.calls[0].url).toBe('/t/mac/asset/a.png')
+  })
+
+  it('非法连接 id 仍然 404，不拼进上游地址', async () => {
+    const upstream = await startUpstream((request, response) => json(response, 200, { ok: true }))
+    const proxy = await startProxy(
+      createAgentProxyHandler({ baseUrl: upstream.baseUrl }, fetch),
+    )
+    closers.push(upstream.server, proxy.server)
+
+    const response = await fetch(`${proxy.origin}/api/agent/assets/a.png?conn=Bad%2FId`)
+
+    expect(response.status).toBe(404)
+    expect(upstream.calls.length).toBe(0)
+  })
+
   it('放弃暂停回合走 /abandon：暂停状态下发消息要先清掉旧回合', async () => {
     const { upstream, proxy } = await wire((request, response) =>
       json(response, 200, { repaired: true, paused: false, abandoned: false }),

@@ -607,6 +607,16 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
       : [{ id: 'default', name: '默认', baseUrl: opts.baseUrl ?? 'http://127.0.0.1:4091', token: opts.token ?? '' }]
   const byId = new Map(connections.map((conn) => [conn.id, conn]))
   const defaultId = opts.defaultId ?? connections[0].id
+  // 未登记的 id 按命名隧道约定落到 bridge 的 /t/<id>：加一台 Synergy 只要把
+  // client 连上就能用，不用改连接表、不用重启后端。
+  const bridgeBaseUrl = stripSlash(opts.bridgeBaseUrl ?? opts.baseUrl ?? 'http://127.0.0.1:4091')
+  const CONNECTION_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/
+  const resolveConnection = (id) => {
+    const known = byId.get(id)
+    if (known) return known
+    if (!CONNECTION_ID.test(id)) return null
+    return { id, name: id, baseUrl: `${bridgeBaseUrl}/t/${id}`, token: '' }
+  }
   const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const prefix = '/api/agent'
 
@@ -637,7 +647,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
       String(request.headers['x-study-conn'] ?? '').trim() ||
       String(url.searchParams.get('conn') ?? '').trim() ||
       defaultId
-    const conn = byId.get(requested)
+    const conn = resolveConnection(requested)
     if (!conn) {
       sendJson(response, 404, { error: `未知连接：${requested}` })
       return true

@@ -28,8 +28,11 @@ const staticHandler = createStaticHandler(distDir, { auth: config.auth })
 /** 连接表：默认连接来自 SYNERGY_BASE_URL，额外后端写在 server/connections.json。 */
 const connections = loadConnections(config, join(here, 'connections.json'))
 /** Synergy 实验视图转发：白名单映射到本机 bridge 入口，未列出的路径 404。 */
-const agentHandler = createAgentProxyHandler({ connections })
-const connectionsHandler = createConnectionsHandler(connections)
+const agentHandler = createAgentProxyHandler({ connections, baseUrl: config.synergyBaseUrl })
+const connectionsHandler = createConnectionsHandler({
+  connections,
+  bridgeBaseUrl: config.synergyBaseUrl,
+})
 /** /api/agent/* 与其它 /api 共用同一道登录门卫：先过门，再交给各自处理器。 */
 const apiOrAgent = async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')

@@ -66,14 +66,47 @@ export function loadConnections(config, file) {
  *
  * 探测结果缓存 10 秒：手机端切换面板会反复打开，不能每次都打一遍所有后端。
  */
-export function createConnectionsHandler(connections, fetchImpl = fetch) {
+export function createConnectionsHandler({ connections, bridgeBaseUrl }, fetchImpl = fetch) {
   const TTL = 10_000
   const cache = new Map()
+  // 自动发现：bridge /healthz 的在线隧道（10s 缓存）。加一台 Synergy 只要把
+  // client 连上，连接表不用改、后端不用重启。
+  const health = { at: 0, tunnels: [] }
 
   return async function connectionsHandler(request, response) {
     const now = Date.now()
+    if (now - health.at > TTL) {
+      try {
+        const res = await fetchImpl(`${stripSlash(bridgeBaseUrl)}/healthz`, {
+          signal: AbortSignal.timeout(3000),
+        })
+        const body = res.ok ? await res.json() : null
+        health.tunnels = body?.tunnels && typeof body.tunnels === 'object'
+          ? Object.keys(body.tunnels).filter((name) => body.tunnels[name] && ID.test(name))
+          : []
+      } catch {
+        health.tunnels = []
+      }
+      health.at = now
+    }
+    const known = new Set(connections.map((conn) => conn.id))
+    // 表里的连接如果已经指向 /t/<name>，那个隧道名不再重复发现
+    // （例如 gpu4090 → /t/gpu，避免再冒出一条「gpu」）
+    for (const conn of connections) {
+      const tunnel = /\/t\/([a-z0-9_-]+)\/?$/.exec(conn.baseUrl)
+      if (tunnel) known.add(tunnel[1])
+    }
+    const discovered = health.tunnels
+      .filter((name) => !known.has(name))
+      .map((name) => ({
+        id: name,
+        name: name === 'default' ? '默认' : name.charAt(0).toUpperCase() + name.slice(1),
+        baseUrl: `${stripSlash(bridgeBaseUrl)}/t/${name}`,
+        token: '',
+      }))
+    const all = [...connections, ...discovered]
     const items = await Promise.all(
-      connections.map(async (conn) => {
+      all.map(async (conn) => {
         const hit = cache.get(conn.id)
         if (hit && now - hit.at < TTL) {
           return { id: conn.id, name: conn.name, online: hit.online, latencyMs: hit.latencyMs }
