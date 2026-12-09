@@ -23,6 +23,8 @@ import { filterMentions, mentionQuery, replaceMention, type MentionSession } fro
 import { composeOutgoing, quoteAnchor } from '../quote.js'
 import { searchSessions } from '../api.js'
 import { assetUrlToSrc } from '../attachments.js'
+import { ACCEPT, validateFiles } from '../../services/attachmentRules.js'
+import { showToast } from '../../components/base/toastState.js'
 import styles from './Agent.module.css'
 
 export const AgentComposer = () => {
@@ -417,11 +419,18 @@ export const AgentComposer = () => {
             type="file"
             multiple
             hidden
-            accept="image/*"
+            accept={ACCEPT}
             onChange={(event) => {
               const files = Array.from(event.target.files ?? [])
               event.target.value = ''
-              if (files.length > 0) void uploadFiles(files)
+              if (files.length === 0) return
+              // 与聊天端同一套校验：扩展名白名单、单文件大小、数量
+              const error = validateFiles(files, attachments.length)
+              if (error) {
+                showToast(error)
+                return
+              }
+              void uploadFiles(files)
             }}
           />
           <Picker
