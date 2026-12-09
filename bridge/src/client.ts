@@ -179,7 +179,13 @@ function bind() {
   };
   ws!.onmessage = (ev) => void onFrame(ev.data as string);
   ws!.onclose = (ev) => {
-    console.log(`[client] tunnel closed (${ev.code})`, "retrying…");
+    const hint =
+      ev.code === 1015
+        ? "（TLS 握手失败：bridge 若用自签证书，设 NODE_TLS_REJECT_UNAUTHORIZED=0）"
+        : ev.code === 1002
+          ? "（token 不匹配：核对 BRIDGE_TOKEN 与 server 端一致）"
+          : "";
+    console.log(`[client] tunnel closed (${ev.code})`, `retrying…${hint}`);
     teardown();
     setTimeout(connect, 1000);
   };
