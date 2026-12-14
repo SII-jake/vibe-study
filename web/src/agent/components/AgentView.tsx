@@ -449,7 +449,8 @@ export const AgentView = () => {
               {outlineHint && !outlineOpen ? (
                 <button
                   type="button"
-                  className={styles.outlineHint}
+                  className={styles.floater}
+                  data-outline-hint=""
                   aria-label={t('agentOutlineHint')}
                   title={t('agentOutlineHint')}
                   onClick={() => {
@@ -464,7 +465,7 @@ export const AgentView = () => {
               {showToBottom ? (
                 <button
                   type="button"
-                  className={styles.toBottom}
+                  className={styles.floater}
                   data-to-bottom=""
                   aria-label={t('agentToBottom')}
                   title={t('agentToBottom')}

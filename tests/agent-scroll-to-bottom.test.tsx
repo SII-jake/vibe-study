@@ -192,7 +192,7 @@ describe('浮层按钮成一列，且列在输入框上方', () => {
     setMetrics(scroller, { top: 200, height: 2000, viewport: 800 })
     scrollTo(scroller)
 
-    const hint = container.querySelector('[class*="outlineHint"]') as HTMLElement | null
+    const hint = container.querySelector('[data-outline-hint]') as HTMLElement | null
     const bottom = toBottomButton()
     expect(hint, '快速上滑要浮出消息跳转入口').not.toBeNull()
     expect(bottom, '离开底部要浮出到底部按钮').not.toBeNull()

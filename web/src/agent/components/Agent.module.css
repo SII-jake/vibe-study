@@ -1576,28 +1576,13 @@
   background: var(--dsw-alias-interactive-bg-active);
 }
 
-/* 往上翻历史时浮出的「到底部」：圆形按钮，位置由 .floaters 决定 */
-.toBottom {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--dsw-alias-tooltip-bg);
-  color: var(--dsw-alias-label-primary-inverted);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-  cursor: pointer;
-}
-
-.toBottom:active {
-  transform: scale(0.94);
-}
-
-/* 快速上滑后浮出的淡入口：2 秒不点就消失，不打断阅读；位置由 .floaters 决定 */
-.outlineHint {
+/*
+ * 浮层按钮的共同外观：消息跳转入口与「到底部」必须长得一样，只有图标不同。
+ *
+ * 之前各写一套（一个 36px 深底带阴影、一个 32px 半透明模糊），并排放着像两个
+ * 不相干的控件（用户 2026-12-14）。样式收敛到这一处，位置统一由 .floaters 决定。
+ */
+.floater {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1611,15 +1596,15 @@
   opacity: 0.75;
   backdrop-filter: blur(6px);
   cursor: pointer;
-  animation: outlineHintIn 140ms ease-out;
+  animation: floaterIn 140ms ease-out;
 }
 
-.outlineHint:active {
+.floater:active {
   opacity: 1;
   background: rgba(127, 127, 127, 0.28);
 }
 
-@keyframes outlineHintIn {
+@keyframes floaterIn {
   from {
     opacity: 0;
     transform: translateY(-50%) translateX(8px);
