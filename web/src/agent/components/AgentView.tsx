@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useTranslate } from '../../i18n/index.js'
 import {
+  IconChevronDownOutline14,
   IconMenuOutline20,
   IconOutlineList16,
   IconQuoteOutline16,
@@ -75,10 +76,23 @@ export const AgentView = () => {
   const [outlineHint, setOutlineHint] = useState(false)
   const outlineHintTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** 跳转前的位置：给「回到刚才」用 */
-  const [returnTo, setReturnTo] = useState<number | null>(null)
+  /**
+   * 「到底部」浮层：往上翻历史时浮现，2 秒不点自己收起。
+   *
+   * 原来这里给的是「跳到某条消息」后的「回到刚才」，用户 2026-12-14 明确说没用——
+   * 想回去的多半就是最新几条，而它把人钉在跳转前的位置。换成一个真正常用的动作。
+   */
+  const [showToBottom, setShowToBottom] = useState(false)
+  const toBottomTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
   const scrollSampleRef = useRef({ top: 0, at: 0 })
   const outlineCooldownRef = useRef(0)
-  useEffect(() => () => clearTimeout(outlineHintTimerRef.current), [])
+  useEffect(
+    () => () => {
+      clearTimeout(outlineHintTimerRef.current)
+      clearTimeout(toBottomTimerRef.current)
+    },
+    [],
+  )
   const workspace = useAgentStore((state) => state.workspace)
   const loadStatus = useAgentStore((state) => state.loadStatus)
   const isMobile = useIsMobile()
@@ -199,13 +213,12 @@ export const AgentView = () => {
   /** 面板数据：只取自己发的消息，助手回复不进去 */
   const outline = session === null ? [] : outlineOf(groupPartsByMessage(session))
 
-  /** 跳到某条消息；先记下当前位置，才好给「回到刚才」 */
+  /** 跳到某条消息（回程改成统一往底部滚，不再单独记位置） */
   const jumpTo = (messageID: string) => {
     const element = scrollRef.current
     if (!element) return
     const node = element.querySelector(`[data-message-id="${messageID}"]`)
     if (!node) return
-    setReturnTo(element.scrollTop)
     setOutlineOpen(false)
     // 跳到远处本身就是一次长距离上移，会被自己的 fling 判定当成"快速上滑"
     // 又把面板弹回来。跳转期间先压住触发。
@@ -289,10 +302,20 @@ export const AgentView = () => {
           <div
             ref={scrollRef}
             className={styles.scroll}
+            data-agent-scroll=""
             onScroll={(event) => {
               const element = event.currentTarget
-              stickRef.current =
-                element.scrollHeight - element.scrollTop - element.clientHeight < 40
+              const distance = element.scrollHeight - element.scrollTop - element.clientHeight
+              stickRef.current = distance < 40
+              // 离底部够远才浮现；每次滚动重置 2 秒倒计时，停下就自己收起
+              if (distance > 120) {
+                setShowToBottom(true)
+                clearTimeout(toBottomTimerRef.current)
+                toBottomTimerRef.current = setTimeout(() => setShowToBottom(false), 2000)
+              } else {
+                clearTimeout(toBottomTimerRef.current)
+                setShowToBottom(false)
+              }
               const now = performance.now()
               const sample = scrollSampleRef.current
               const fast = isFastUpScroll({
@@ -455,20 +478,25 @@ export const AgentView = () => {
               </div>
             </div>
           ) : null}
-          {returnTo === null ? null : (
+          {showToBottom ? (
             <button
               type="button"
-              className={styles.returnTo}
+              className={styles.toBottom}
+              data-to-bottom=""
+              aria-label={t('agentToBottom')}
+              title={t('agentToBottom')}
               onClick={() => {
-                // 回程同样是长距离上移，同样要压住触发
+                // 往下跳同样是一次长距离滚动，压住"快速上滑"的误判
                 outlineCooldownRef.current = performance.now() + 1500
-                scrollRef.current?.scrollTo({ top: returnTo, behavior: 'smooth' })
-                setReturnTo(null)
+                const element = scrollRef.current
+                if (element) element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+                clearTimeout(toBottomTimerRef.current)
+                setShowToBottom(false)
               }}
             >
-              {t('agentOutlineReturn')}
+              <IconChevronDownOutline14 />
             </button>
-          )}
+          ) : null}
           <AgentComposer />
         </div>
       </div>

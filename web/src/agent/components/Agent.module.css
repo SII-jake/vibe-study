@@ -1555,20 +1555,28 @@
   background: var(--dsw-alias-interactive-bg-active);
 }
 
-/* 跳转后给一条回程路，不然跳完就找不回原位 */
-.returnTo {
+/* 往上翻历史时浮出的「到底部」：圆形按钮，压住触发区但不挡正文阅读 */
+.toBottom {
   position: absolute;
-  left: 50%;
-  bottom: 84px;
+  right: 16px;
+  bottom: 88px;
   z-index: 20;
-  transform: translateX(-50%);
-  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
+  border-radius: 50%;
   background: var(--dsw-alias-tooltip-bg);
   color: var(--dsw-alias-label-primary-inverted);
-  font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
   cursor: pointer;
+}
+
+.toBottom:active {
+  transform: scale(0.94);
 }
 
 /* 快速上滑后浮出的淡入口：2 秒不点就消失，不打断阅读 */
