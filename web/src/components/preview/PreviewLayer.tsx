@@ -7,7 +7,7 @@
  *
  * 用 portal 挂到 body：正文列有 overflow 与层叠上下文，就地渲染会被裁掉。
  */
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useTranslate } from '../../i18n/index.js'
@@ -16,6 +16,16 @@ import { IconCloseOutline16, IconDownloadOutline16 } from '../base/icons.js'
 import { setOverlay } from '../../app/backGesture.js'
 import { usePreviewState, type PreviewTarget } from './previewState.js'
 import { downloadImageByUrl } from './imageDownload.js'
+import {
+  IDENTITY_ZOOM,
+  MIN_SCALE,
+  containSize,
+  panBy,
+  pinchScale,
+  zoomAt,
+  type Size,
+  type ZoomState,
+} from './zoom.js'
 import styles from './PreviewLayer.module.css'
 
 /** 返回手势先收这一层：预览盖满屏且层级比侧栏抽屉高，不注册会在它背后开抽屉。 */
@@ -67,10 +77,14 @@ const OverlayActions = ({
 }
 
 /**
- * 图片：默认适应屏幕，点图切 1:1 原尺寸并可拖动查看。
+ * 图片：默认适应屏幕；两指捏合自由缩放，放大后可拖动；点图切 1:1 原尺寸。
  *
  * 一定要有下载入口（用户 2026-12-01）：图片不只在应用里看，还要能存下来。
  * 调用方可以自带 download（字节已在手上时不重复请求），没带就按地址取。
+ *
+ * 缩放（用户 2026-12-14：手机端预览不能缩放，希望两指捏合）：手势数学在
+ * zoom.ts 里，这里只负责指针取样与状态推进。捏合优先于"点一下切原尺寸"，
+ * 因为捏合过程中也会先触发 pointerdown 与一次 click，不区分会跳到 1:1。
  */
 const ImagePreviewBody = ({
   src,
@@ -84,24 +98,177 @@ const ImagePreviewBody = ({
   onClose: () => void
 }) => {
   const [actual, setActual] = useState(false)
+  const [zoom, setZoom] = useState<ZoomState>(IDENTITY_ZOOM)
+  const overlayRef = useRef<HTMLDivElement | null>(null)
+  const imgRef = useRef<HTMLImageElement | null>(null)
+  /** 正在按下的指针：id → 最新坐标（两指就是两条） */
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  /** 捏合起点快照：起始缩放与两指距离 */
+  const pinch = useRef<{ zoom: ZoomState; distance: number } | null>(null)
+  /** 这一轮手势动过没有（动过就不再当成"点一下"） */
+  const moved = useRef(false)
   const save = download ?? (() => void downloadImageByUrl(src, alt))
+
+  // 换图（上一条消息的另一张）要从适应屏幕重新开始，不能带着上一张的偏移
+  useEffect(() => {
+    setZoom(IDENTITY_ZOOM)
+    setActual(false)
+  }, [src])
+
+  const viewportSize = (): Size => {
+    const element = overlayRef.current
+    return { width: element?.clientWidth ?? 0, height: element?.clientHeight ?? 0 }
+  }
+
+  /** scale=1 时图片的显示尺寸（= 捏合放大后的边界依据） */
+  const contentSize = (): Size => {
+    const viewport = viewportSize()
+    const fitted = containSize(
+      { width: imgRef.current?.naturalWidth ?? 0, height: imgRef.current?.naturalHeight ?? 0 },
+      viewport,
+    )
+    return fitted.width > 0 && fitted.height > 0 ? fitted : viewport
+  }
+
+  /** 指针坐标换算成"相对可视区中心"的偏移，作为缩放锚点 */
+  const anchorOf = (point: { x: number; y: number }) => {
+    const rect = overlayRef.current?.getBoundingClientRect()
+    const viewport = viewportSize()
+    return {
+      x: point.x - ((rect?.left ?? 0) + viewport.width / 2),
+      y: point.y - ((rect?.top ?? 0) + viewport.height / 2),
+    }
+  }
+
+  const midpoint = () => {
+    const [first, second] = [...pointers.current.values()]
+    if (!first || !second) return { x: 0, y: 0 }
+    return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 }
+  }
+
+  const spread = () => {
+    const [first, second] = [...pointers.current.values()]
+    if (!first || !second) return 0
+    return Math.hypot(first.x - second.x, first.y - second.y)
+  }
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // 动作按钮自己处理点击，不能算进手势
+    if ((event.target as HTMLElement).closest('button')) return
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      // jsdom / 旧浏览器没有指针捕获：不影响主流程，只是移出元素后会丢事件
+    }
+    if (pointers.current.size === 2) {
+      // 捏合接管：先退出 1:1 模式，否则滚动容器会和 transform 打架
+      setActual(false)
+      pinch.current = { zoom, distance: spread() }
+    }
+    moved.current = false
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const previous = pointers.current.get(event.pointerId)
+    if (!previous) return
+    const next = { x: event.clientX, y: event.clientY }
+    pointers.current.set(event.pointerId, next)
+
+    if (pointers.current.size >= 2 && pinch.current) {
+      const factor = pinchScale(pinch.current.zoom.scale, pinch.current.distance, spread())
+      const start = pinch.current.zoom
+      setZoom(
+        zoomAt(
+          start,
+          factor,
+          anchorOf(midpoint()),
+          viewportSize(),
+          contentSize(),
+        ),
+      )
+      moved.current = true
+      return
+    }
+    if (pointers.current.size === 1 && zoom.scale > MIN_SCALE) {
+      const dx = next.x - previous.x
+      const dy = next.y - previous.y
+      if (Math.abs(dx) + Math.abs(dy) > 1) moved.current = true
+      setZoom((current) => panBy(current, dx, dy, viewportSize(), contentSize()))
+    }
+  }
+
+  const endPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId)
+    if (pointers.current.size < 2) pinch.current = null
+  }
+
+  // 滚轮缩放（桌面）：必须非 passive，否则 preventDefault 无效、页面会跟着滚
+  useEffect(() => {
+    const element = overlayRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return
+      event.preventDefault()
+      setActual(false)
+      setZoom((current) =>
+        zoomAt(
+          current,
+          current.scale * Math.pow(1.0015, -event.deltaY),
+          anchorOf({ x: event.clientX, y: event.clientY }),
+          viewportSize(),
+          contentSize(),
+        ),
+      )
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+  }, [])
+
+  const zoomed = zoom.scale > MIN_SCALE
   return createPortal(
     <div
+      ref={overlayRef}
       className={`${styles.overlayImage} ${actual ? styles.overlayImageActual : ''}`}
       data-image-preview=""
       data-actual={actual ? 'true' : undefined}
+      data-zoom={zoomed ? zoom.scale.toFixed(2) : undefined}
       role="dialog"
       aria-modal="true"
       aria-label={alt}
-      // 只认遮罩本身：点在图片上不该关掉，否则放大就白点了
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
+      // 只认遮罩本身：点在图片上不该关掉，否则放大就白点了；手势动过也不算点击
+      onClick={(event) => {
+        if (moved.current) {
+          moved.current = false
+          return
+        }
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
       <OverlayActions onDownload={save} onClose={onClose} />
       <img
+        ref={imgRef}
         className={`${styles.image} ${actual ? styles.imageActual : ''}`}
+        style={zoomed ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined}
         src={src}
         alt={alt}
-        onClick={() => setActual((value) => !value)}
+        draggable={false}
+        onClick={() => {
+          if (moved.current) {
+            moved.current = false
+            return
+          }
+          // 放大状态下点一下先归位，再点才切 1:1——否则手指会误碰到"跳原尺寸"
+          if (zoomed) {
+            setZoom(IDENTITY_ZOOM)
+            return
+          }
+          setActual((value) => !value)
+        }}
       />
     </div>,
     document.body,

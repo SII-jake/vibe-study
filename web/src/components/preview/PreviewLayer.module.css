@@ -11,6 +11,9 @@
   padding: 24px;
   box-sizing: border-box;
   background-color: rgba(0, 0, 0, 0.82);
+  /* 手势自己处理：交给浏览器的话，两指会被当成页面缩放、单指会滚正文 */
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 /* 图片最多占满可视区，点它自身不关闭（见组件里的 target 判断） */
@@ -20,6 +23,13 @@
   object-fit: contain;
   border-radius: 8px;
   cursor: zoom-in;
+  /* 捏合缩放走 transform：以中心为原点，位移是相对中心算的 */
+  transform-origin: center center;
+  will-change: transform;
+  /* 长按不要弹"存储图片"，否则和拖动手势打架 */
+  -webkit-user-drag: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* 全屏层右上角的动作区：下载与关闭并排，避免各自绝对定位互相压住 */
