@@ -32,6 +32,7 @@ import {
   useMobileSider,
 } from '../../components/sider/mobileSiderState.js'
 import { groupPartsByMessage } from '../parts.js'
+import { titleOf } from '../title.js'
 import { quoteTextOf } from '../quote.js'
 import { isFastUpScroll, outlineOf } from '../outline.js'
 import type { AgentAttachmentPart } from '../types.js'
@@ -53,6 +54,8 @@ export const AgentView = () => {
   const sessionID = useAgentStore((state) => state.sessionID)
   const scopeID = useAgentStore((state) => state.scopeID)
   const sessions = useAgentStore((state) => state.sessions)
+  const recent = useAgentStore((state) => state.recent)
+  const sessionTitle = useAgentStore((state) => state.sessionTitle)
   const connectivity = useAgentStore((state) => state.connectivity)
   const error = useAgentStore((state) => state.error)
   const newSession = useAgentStore((state) => state.newSession)
@@ -154,7 +157,15 @@ export const AgentView = () => {
     return () => window.clearInterval(timer)
   }, [loadStatus])
 
-  const title = sessions.find((item) => item.id === sessionID)?.title ?? ''
+  /**
+   * 顶栏标题：recent 每轮结束都会刷新，是最新的一份；详情的 sessionTitle 次之；
+   * 项目列表里的那条最容易停在创建时的占位串。占位串一律当没标题（显示「Agent」）。
+   */
+  const title = titleOf({
+    recent: recent.find((item) => item.id === sessionID)?.title,
+    sessionTitle,
+    sessions: sessions.find((item) => item.id === sessionID)?.title,
+  })
   const questions = session ? Object.values(session.questions) : []
   const permissions = session ? Object.values(session.permissions) : []
 

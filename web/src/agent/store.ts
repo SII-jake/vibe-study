@@ -119,6 +119,13 @@ export type AgentState = {
   currentModel: { providerID: string; modelID: string } | null
   /** 当前会话的工作区：正文里的相对文件链接要靠它才能读到内容 */
   workspace: { id: string; generation: number } | null
+  /**
+   * 当前会话的标题（会话详情里的那份）。
+   *
+   * 列表里的标题只在创建时拉过一次，上游起名（ensure-title）之后不会自己更新，
+   * 顶栏就会出现永久停在占位串的情况；详情每次打开都会重拉，作为较新的一份来源。
+   */
+  sessionTitle: string
 
   /** 可选 agent（上游 54 个里只有 3 个是给人选的） */
   agents: AgentOption[]
@@ -203,6 +210,15 @@ let generation = 0
 let scopeGeneration = 0
 
 /**
+ * agent 清单请求序号。
+ *
+ * 清单按项目取（上游 /agent 认 scopeID），切项目时可能两次请求同时在飞。
+ * 迟到的旧项目响应若照常落库，会把清单和"已选 agent"一起换成旧项目的版本，
+ * 表现就是"选好的 agent 忽然变回空"（用户 2026-12-14）。只让最新一次能写。
+ */
+let agentsGeneration = 0
+
+/**
  * 哪些会话的状态已经由 SSE 的 session.status 事件定过。
  *
  * 状态表（/global/session/status）相对 SSE 是滞后的：实测 SSE 已报 idle 之后，
@@ -253,6 +269,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   modelsLoading: false,
   currentModel: null,
   workspace: null,
+  sessionTitle: '',
   agents: [],
   agentsLoading: false,
   currentAgent: '',
@@ -289,6 +306,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       connID: id,
       sessionID: '',
       session: null,
+      sessionTitle: '',
       scopeID: '',
       draft: false,
       error: null,
@@ -452,19 +470,29 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     // scopeID 可以为空：上游 /agent 不带作用域也返回清单（实测 54 个）。
     // 之前只在 openScope 里调用，而首次进入时 scopeID 恒为空（导航记忆只写不读），
     // 于是从「最近」直接进会话的人永远拿不到清单，选择器一直是禁用的。
+    const seq = ++agentsGeneration
     set({ agentsLoading: true })
     try {
       const payload = await api.listAgents(scopeID)
-      // 必须挡非数组：上游异常/代理出错时可能回 null 或对象，
-      // 直接 set 会把 agents 写成 undefined，之后任何 agents.length 都会崩。
+      // 与 sessions 同理：迟到的旧项目响应不许覆盖新项目的清单
+      if (seq !== agentsGeneration) return
+      // 必须挡非数组：上游对未知项目回 ScopeNotFound 对象，代理出错时也可能回 null。
+      // 但"拿不到清单"不等于"这个人不存在"——这两种情况一律保留原清单与已选，
+      // 否则一次失败请求就把用户的选择抹掉（用户 2026-12-14：跑完 /compact 后
+      // 已选 agent 有概率变回空）。空数组同样按"没读到"处理。
       const agents = Array.isArray(payload) ? payload : []
+      if (agents.length === 0) {
+        set({ agentsLoading: false })
+        return
+      }
       // 不回落清单首项：拿 pico 顶替会让历史会话（跑的是 atlas）显示成 pico，
       // 下一条消息随之悄悄换人。没选过就留空，由 resolveAgentChoice 跟历史、
-      // 或最终交给上游自己的默认。
+      // 或最终交给上游自己的默认。清单里确实没有这个人（agent 被删）才清空。
       const current = get().currentAgent
       const keep = current !== '' && agents.some((item) => item.name === current)
       set({ agents, agentsLoading: false, currentAgent: keep ? current : '' })
     } catch (cause) {
+      if (seq !== agentsGeneration) return
       set({
         agentsLoading: false,
         error: cause instanceof Error ? cause.message : String(cause),
@@ -616,6 +644,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       draft: false,
       error: null,
       connectivity: 'unknown',
+      sessionTitle: summary?.title ?? '',
       session: {
         ...createAgentSessionState(sessionID),
         ...(knownStatus ? { status: knownStatus } : {}),
@@ -691,6 +720,10 @@ export const useAgentStore = create<AgentState>((set, get) => ({
         const model = detail?.modelSelection?.selected?.model
         if (typeof detail?.controlProfile === 'string' && detail.controlProfile !== '') {
           set({ currentProfile: detail.controlProfile })
+        }
+        // 标题以详情为准：列表里的标题只在创建时拉过一次，上游起名后不会自己更新
+        if (typeof detail?.title === 'string' && detail.title !== '') {
+          set({ sessionTitle: detail.title })
         }
         const workspaceID = detail?.workspace?.id
         // 不能叫 generation：会遮蔽模块级的重连代号计数器
@@ -806,7 +839,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     generation += 1
     closeSource()
     writeLocal(lastSessionKey(get().connID), '')
-    set({ sessionID: '', draft: false, session: null, error: null })
+    set({ sessionID: '', draft: false, session: null, sessionTitle: '', error: null })
   },
 
   newSession: (scopeID) => {
@@ -981,6 +1014,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
       models: [],
       currentModel: null,
       workspace: null,
+      sessionTitle: '',
       agents: [],
       currentAgent: '',
       drafts: {},

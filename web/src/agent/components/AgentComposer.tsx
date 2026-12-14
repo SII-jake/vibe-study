@@ -434,7 +434,9 @@ export const AgentComposer = () => {
             }}
           />
           <Picker
-            label={agentsLoading ? t('agentPickerLoading') : t('agentPicker')}
+            // 清单没拉到（或暂时为空）时也要把已选的名字显示出来：
+            // 否则按钮退回「Agent」，看着像选择被重置了（用户 2026-12-14）
+            label={agentsLoading ? t('agentPickerLoading') : shownAgent || t('agentPicker')}
             items={agents.map((agent) => ({
               value: agent.name,
               label: agent.name,
