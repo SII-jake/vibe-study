@@ -299,6 +299,9 @@ export const AgentView = () => {
           />
         ) : null}
         <div className={styles.main}>
+          {/* 滚动区 + 浮层列：浮层贴这一层的下沿，正好落在输入框上方，
+              不再用写死的 bottom 像素去猜输入框有多高 */}
+          <div className={styles.scrollWrap}>
           <div
             ref={scrollRef}
             className={styles.scroll}
@@ -440,22 +443,45 @@ export const AgentView = () => {
             </div>
             </FileLinkContext.Provider>
           </div>
-          {/* 先给一个淡入口，两秒不点就消失；真要看列表再点开 */}
-          {outlineHint && !outlineOpen ? (
-            <button
-              type="button"
-              className={styles.outlineHint}
-              aria-label={t('agentOutlineHint')}
-              title={t('agentOutlineHint')}
-              onClick={() => {
-                clearTimeout(outlineHintTimerRef.current)
-                setOutlineHint(false)
-                setOutlineOpen(true)
-              }}
-            >
-              <IconOutlineList16 />
-            </button>
-          ) : null}
+            {/* 浮层列：消息跳转入口在上、到底部在下，右对齐成一列 */}
+            <div className={styles.floaters} data-floaters="">
+              {/* 先给一个淡入口，两秒不点就消失；真要看列表再点开 */}
+              {outlineHint && !outlineOpen ? (
+                <button
+                  type="button"
+                  className={styles.outlineHint}
+                  aria-label={t('agentOutlineHint')}
+                  title={t('agentOutlineHint')}
+                  onClick={() => {
+                    clearTimeout(outlineHintTimerRef.current)
+                    setOutlineHint(false)
+                    setOutlineOpen(true)
+                  }}
+                >
+                  <IconOutlineList16 />
+                </button>
+              ) : null}
+              {showToBottom ? (
+                <button
+                  type="button"
+                  className={styles.toBottom}
+                  data-to-bottom=""
+                  aria-label={t('agentToBottom')}
+                  title={t('agentToBottom')}
+                  onClick={() => {
+                    // 往下跳同样是一次长距离滚动，压住"快速上滑"的误判
+                    outlineCooldownRef.current = performance.now() + 1500
+                    const element = scrollRef.current
+                    if (element) element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+                    clearTimeout(toBottomTimerRef.current)
+                    setShowToBottom(false)
+                  }}
+                >
+                  <IconChevronDownOutline14 />
+                </button>
+              ) : null}
+            </div>
+          </div>
           {/* 长对话定位：只列自己发的消息，点一条跳过去 */}
           {outlineOpen ? (
             <div className={styles.outlineMask} onClick={() => setOutlineOpen(false)}>
@@ -477,25 +503,6 @@ export const AgentView = () => {
                 )}
               </div>
             </div>
-          ) : null}
-          {showToBottom ? (
-            <button
-              type="button"
-              className={styles.toBottom}
-              data-to-bottom=""
-              aria-label={t('agentToBottom')}
-              title={t('agentToBottom')}
-              onClick={() => {
-                // 往下跳同样是一次长距离滚动，压住"快速上滑"的误判
-                outlineCooldownRef.current = performance.now() + 1500
-                const element = scrollRef.current
-                if (element) element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
-                clearTimeout(toBottomTimerRef.current)
-                setShowToBottom(false)
-              }}
-            >
-              <IconChevronDownOutline14 />
-            </button>
           ) : null}
           <AgentComposer />
         </div>

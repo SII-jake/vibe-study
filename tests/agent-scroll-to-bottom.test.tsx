@@ -179,6 +179,47 @@ describe('往上翻历史时浮出「到底部」', () => {
   })
 })
 
+
+describe('浮层按钮成一列，且列在输入框上方', () => {
+  it('「到底部」与消息跳转入口同属一个浮层列', async () => {
+    const scroller = withMessages()
+    // 先建立一次采样，再快速上滑，同时触发"快速上滑"与"离开底部"两个浮层
+    setMetrics(scroller, { top: 1200, height: 2000, viewport: 800 })
+    scrollTo(scroller)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    })
+    setMetrics(scroller, { top: 200, height: 2000, viewport: 800 })
+    scrollTo(scroller)
+
+    const hint = container.querySelector('[class*="outlineHint"]') as HTMLElement | null
+    const bottom = toBottomButton()
+    expect(hint, '快速上滑要浮出消息跳转入口').not.toBeNull()
+    expect(bottom, '离开底部要浮出到底部按钮').not.toBeNull()
+
+    const column = hint!.parentElement
+    expect(column?.hasAttribute('data-floaters'), '两个按钮要放在同一列里').toBe(true)
+    expect(bottom!.parentElement, '同一个列容器').toBe(column)
+  })
+
+  it('这一列挂在滚动区上，位置由输入框上沿决定（不是写死的像素）', () => {
+    const scroller = withMessages()
+    setMetrics(scroller, { top: 200, height: 2000, viewport: 800 })
+    scrollTo(scroller)
+
+    const column = toBottomButton()!.parentElement as HTMLElement
+    const wrapper = column.parentElement as HTMLElement
+    expect(wrapper.contains(scroller), '滚动区与浮层列同一个容器').toBe(true)
+
+    const textarea = container.querySelector('textarea')
+    expect(textarea, '输入框要在这一列之后（列贴在输入框上沿）').not.toBeNull()
+    expect(
+      wrapper.compareDocumentPosition(textarea as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+      '列在输入框之前，CSS 才能以它的下沿为锚点',
+    ).toBeTruthy()
+  })
+})
+
 describe('「回到刚才」已经去掉', () => {
   it('不再有那个按钮，文案也不再保留', () => {
     withMessages()
