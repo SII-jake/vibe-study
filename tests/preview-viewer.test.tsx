@@ -41,6 +41,13 @@ vi.hoisted(() => {
   })
 })
 
+// 查看地址要现换令牌：jsdom 里不能真发请求
+vi.mock('../web/src/agent/api.js', () => ({
+  mintViewToken: async () => 'tok',
+  getActiveConn: () => '',
+  activeConnHeaders: () => ({}),
+}))
+
 // pdf.js 真身要 worker 与 canvas，jsdom 里都跑不起来：只验接线
 vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: { workerSrc: '' },
@@ -90,20 +97,24 @@ const open = (target: Parameters<ReturnType<typeof usePreviewState.getState>['op
 }
 
 describe('在应用内打开', () => {
-  it('HTML 文件给出来源切换：点开走 iframe，且带 sandbox', () => {
+  it('HTML 文件给出来源切换：点开走 iframe，且带 sandbox', async () => {
     open({
       kind: 'text',
       filename: 'report.html',
       text: '<h1>hello</h1>',
-      viewUrl: '/api/agent/files/raw?path=report.html&inline=1',
+      viewUrl: '/api/agent/files/view/_/proj1/wsp_1/3/report.html',
     })
 
     expect(openInAppButton(), 'HTML 应该能按网页打开，而不只是看源码').not.toBeNull()
-    act(() => openInAppButton()!.click())
+    await act(async () => {
+      openInAppButton()!.click()
+      await Promise.resolve()
+    })
 
     const frame = document.querySelector('[data-viewer-frame]') as HTMLIFrameElement | null
     expect(frame).not.toBeNull()
-    expect(frame!.getAttribute('src')).toContain('inline=1')
+    // 令牌插在 view 之后：sandbox iframe 带不了 Cookie，只能靠它鉴权
+    expect(frame!.getAttribute('src')).toBe('/api/agent/files/view/tok/_/proj1/wsp_1/3/report.html')
     // 不加 allow-same-origin：里面的脚本碰不到应用的 localStorage 与令牌
     expect(frame!.getAttribute('sandbox')).toBe(
       'allow-scripts allow-forms allow-popups allow-modals',
@@ -115,7 +126,7 @@ describe('在应用内打开', () => {
       kind: 'unsupported',
       filename: '报表.pdf',
       note: '二进制文件',
-      viewUrl: '/api/agent/files/raw?path=%E6%8A%A5%E8%A1%A8.pdf&inline=1',
+      viewUrl: '/api/agent/files/view/_/proj1/wsp_1/3/%E6%8A%A5%E8%A1%A8.pdf',
     })
 
     expect(openInAppButton()).not.toBeNull()
@@ -128,19 +139,28 @@ describe('在应用内打开', () => {
     expect(document.querySelector('[data-viewer-frame]')).toBeNull()
   })
 
+
+  it('文本正文标了可选区（否则系统复制菜单会被壳立刻关掉）', () => {
+    open({ kind: 'text', filename: 'a.txt', text: '正文内容' })
+    expect(document.querySelector('[data-file-preview] [data-select-text]')).not.toBeNull()
+  })
+
   it('不提供查看地址时不给这个按钮（免得点开是空白）', () => {
     open({ kind: 'text', filename: 'a.txt', text: '正文' })
     expect(openInAppButton()).toBeNull()
   })
 
-  it('关掉查看器回到预览，不连带关掉预览', () => {
+  it('关掉查看器回到预览，不连带关掉预览', async () => {
     open({
       kind: 'text',
       filename: 'report.html',
       text: '<h1>hello</h1>',
-      viewUrl: '/api/agent/files/raw?path=report.html&inline=1',
+      viewUrl: '/api/agent/files/view/_/proj1/wsp_1/3/report.html',
     })
-    act(() => openInAppButton()!.click())
+    await act(async () => {
+      openInAppButton()!.click()
+      await Promise.resolve()
+    })
     expect(document.querySelector('[data-file-viewer]')).not.toBeNull()
 
     act(() => {

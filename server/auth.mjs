@@ -120,12 +120,21 @@ export function staticNeedsAuth(request, auth, pathname) {
  * 其他路径返回 false —— 静态路径由 staticNeedsAuth 负责，
  * 否则登录页之前连首页访问都会被回 401 JSON 而不是 302 引导到登录页。
  */
+/**
+ * 免会话的路径：在应用内查看文件走短期令牌（见 view-token.mjs）。
+ *
+ * 只放行查看前缀；换令牌的端点本身仍要登录，否则任何人都能自己换一枚。
+ */
+const VIEW_TOKEN_PREFIX = '/api/agent/files/view/'
+
 export function apiNeedsAuth(request, auth, pathname) {
   if (!authRequired(auth)) return false
   if (pathname === '/api' || pathname.startsWith('/api/') || pathname.startsWith('/anthropic/')) {
     // 落入门卫范围，继续走放行名单与会话核验
   } else return false
   if (isPublicApiPath(pathname)) return false
+  // 查看前缀：鉴权交给下游按路径里的令牌判定，这里不再要求会话
+  if (pathname.startsWith(VIEW_TOKEN_PREFIX)) return false
   return getSessionToken(request, auth) === null
 }
 

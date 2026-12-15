@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import {
   LOGIN_PAGE_PATH,
+  apiNeedsAuth,
   authRequired,
   createAuthHandler,
   getSessionToken,
@@ -76,6 +77,32 @@ function cookiePair(setCookie) {
 }
 
 const noRedirect = { redirect: 'manual' }
+
+/**
+ * 在应用内查看文件（用户 2026-12-15：预览报「未登录」）。
+ *
+ * sandbox iframe 里的文档是不透明来源，安卓 WebView 上它的请求不带会话 Cookie；
+ * 查看前缀因此改按路径里的短期令牌鉴权，门卫这一层直接放行。
+ * 换令牌的端点必须仍然要登录，否则谁都能自己换一枚。
+ */
+describe('查看前缀的鉴权口径', () => {
+  const request = (path) => ({ url: path, headers: {} })
+
+  it('查看地址不要求会话', () => {
+    const path = '/api/agent/files/view/tok/_/proj1/wsp_1/3/a.html'
+    expect(apiNeedsAuth(request(path), makeAuth(), path)).toBe(false)
+  })
+
+  it('换令牌的端点仍然要登录', () => {
+    const path = '/api/agent/files/view-token'
+    expect(apiNeedsAuth(request(path), makeAuth(), path)).toBe(true)
+  })
+
+  it('别的 /api 路径照旧要登录', () => {
+    const path = '/api/agent/projects'
+    expect(apiNeedsAuth(request(path), makeAuth(), path)).toBe(true)
+  })
+})
 
 describe('auth 会话原语', () => {
   const auth = makeAuth()

@@ -108,6 +108,10 @@ export function buildFileViewUrl(
   ].join('/')
 }
 
+/** 把令牌插进查看地址：后端按路径段校验，相对资源会继承同一前缀 */
+export const withViewToken = (url: string, token: string): string =>
+  url.replace('/files/view/', `/files/view/${encodeURIComponent(token)}/`)
+
 // ---------- 读取结果的解码 ----------
 
 export type FileContent =

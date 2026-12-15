@@ -9,6 +9,7 @@ import { createStaticHandler } from './static.mjs'
 import { createAuthHandler } from './auth.mjs'
 import { createAgentProxyHandler } from './agent-proxy.mjs'
 import { createConnectionsHandler, loadConnections } from './connections.mjs'
+import { createViewTokens } from './view-token.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -28,7 +29,16 @@ const staticHandler = createStaticHandler(distDir, { auth: config.auth })
 /** 连接表：默认连接来自 SYNERGY_BASE_URL，额外后端写在 server/connections.json。 */
 const connections = loadConnections(config, join(here, 'connections.json'))
 /** Synergy 实验视图转发：白名单映射到本机 bridge 入口，未列出的路径 404。 */
-const agentHandler = createAgentProxyHandler({ connections, baseUrl: config.synergyBaseUrl })
+/**
+ * 查看令牌：sandbox iframe 与 pdf.js 的请求在安卓 WebView 上不带会话 Cookie，
+ * 查看前缀因此改按短期令牌鉴权（见 view-token.mjs）。
+ */
+const viewTokens = createViewTokens()
+const agentHandler = createAgentProxyHandler({
+  connections,
+  baseUrl: config.synergyBaseUrl,
+  viewTokens,
+})
 const connectionsHandler = createConnectionsHandler({
   connections,
   bridgeBaseUrl: config.synergyBaseUrl,
@@ -38,6 +48,22 @@ const apiOrAgent = async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')
   if (pathname === '/api/connections') {
     await connectionsHandler(request, response)
+    return true
+  }
+  // 换查看令牌：这个端点本身要求登录，否则谁都能给自己换一枚
+  if (pathname === '/api/agent/files/view-token') {
+    if (request.method !== 'POST') {
+      response.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' })
+      response.end(JSON.stringify({ error: '方法不被允许' }))
+      return true
+    }
+    const body = JSON.stringify({ token: viewTokens.mint() })
+    response.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Cache-Control': 'no-store',
+    })
+    response.end(body)
     return true
   }
   if ((await agentHandler(request, response)) === false) return apiHandler(request, response)

@@ -21,6 +21,9 @@ import { setOverlay } from '../../app/backGesture.js'
 import { usePreviewState, type PreviewTarget } from './previewState.js'
 import { downloadImageByUrl } from './imageDownload.js'
 import { ViewerOverlay } from './ViewerOverlay.js'
+import { mintViewToken } from '../../agent/api.js'
+import { withViewToken } from '../../agent/files.js'
+import { showToast } from '../base/toastState.js'
 import {
   IDENTITY_ZOOM,
   MIN_SCALE,
@@ -300,7 +303,19 @@ const TextPreviewBody = ({
   onClose: () => void
 }) => {
   const t = useTranslate()
-  const [viewing, setViewing] = useState(false)
+  /**
+   * 查看器地址：点开时现换令牌再拼进去。
+   *
+   * 不在这里预先拼好——令牌有有效期，预览面板可能开着很久；而且 sandbox iframe
+   * 里的请求不带会话 Cookie（安卓 WebView 上会 401「未登录」），只能靠这枚令牌。
+   */
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null)
+  const openViewer = () => {
+    if (!viewUrl) return
+    void mintViewToken()
+      .then((token) => setViewerUrl(withViewToken(viewUrl, token)))
+      .catch((cause: unknown) => showToast(cause instanceof Error ? cause.message : String(cause)))
+  }
   return createPortal(
     <div
       className={styles.overlayFile}
@@ -320,7 +335,7 @@ const TextPreviewBody = ({
               icon={<IconRightUpOutline14 />}
               aria-label={t('previewOpenInApp')}
               tooltip={t('previewOpenInApp')}
-              onClick={() => setViewing(true)}
+              onClick={openViewer}
             />
           ) : null}
           {download ? (
@@ -338,18 +353,26 @@ const TextPreviewBody = ({
             onClick={onClose}
           />
         </div>
-        {note === undefined ? <pre className={styles.text}>{text}</pre> : null}
+        {/* data-select-text：壳只在标了这个的区域放行系统复制菜单，
+            不标则长按弹出的菜单会被壳立刻 finish（用户 2026-12-15：按钮闪一下就没了） */}
+        {note === undefined ? (
+          <pre className={styles.text} data-select-text="">
+            {text}
+          </pre>
+        ) : null}
         {note !== undefined ? (
           <div className={styles.body}>
-            <div className={styles.note}>{note}</div>
+            <div className={styles.note} data-select-text="">
+              {note}
+            </div>
           </div>
         ) : null}
         {truncated ? (
           <div className={styles.note}>{t('agentFilePreviewTruncated')}</div>
         ) : null}
       </div>
-      {viewing && viewUrl ? (
-        <ViewerOverlay url={viewUrl} filename={filename} onClose={() => setViewing(false)} />
+      {viewerUrl ? (
+        <ViewerOverlay url={viewerUrl} filename={filename} onClose={() => setViewerUrl(null)} />
       ) : null}
     </div>,
     document.body,

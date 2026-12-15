@@ -52,7 +52,12 @@ async function wire(reply, options = {}) {
   const upstream = await startUpstream(reply)
   const proxy = await startProxy(
     createAgentProxyHandler(
-      { baseUrl: upstream.baseUrl, token: options.token ?? '' },
+      {
+        baseUrl: upstream.baseUrl,
+        token: options.token ?? '',
+        // 查看前缀按令牌鉴权：测试里固定用 'tok'，用例地址也写 tok
+        viewTokens: options.viewTokens ?? { mint: () => 'tok', verify: (value) => value === 'tok' },
+      },
       fetch,
     ),
   )
@@ -691,7 +696,7 @@ describe('工作区文件原件下载', () => {
       response.end('<h1>hi</h1>')
     })
 
-    const response = await fetch(`${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/a.html`)
+    const response = await fetch(`${proxy.origin}/api/agent/files/view/tok/_/proj1/wsp_1/3/docs/a.html`)
 
     expect(response.status).toBe(200)
     expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/a.html')
@@ -704,9 +709,22 @@ describe('工作区文件原件下载', () => {
       response.end('body{}')
     })
 
-    await fetch(`${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/style.css`)
+    await fetch(`${proxy.origin}/api/agent/files/view/tok/_/proj1/wsp_1/3/docs/style.css`)
 
     expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/style.css')
+  })
+
+  it('路径式查看：令牌不对直接拒，不落到上游', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html' })
+      response.end('x')
+    })
+
+    const response = await fetch(`${proxy.origin}/api/agent/files/view/bad/_/proj1/wsp_1/3/docs/a.html`)
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: '查看链接已失效，请重新打开' })
+    expect(upstream.calls.length).toBe(0)
   })
 
   it('路径式查看：中文/空格文件名（百分号编码）要能通', async () => {
@@ -716,7 +734,7 @@ describe('工作区文件原件下载', () => {
     })
 
     const response = await fetch(
-      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/${encodeURIComponent('季度 报告.html')}`,
+      `${proxy.origin}/api/agent/files/view/tok/_/proj1/wsp_1/3/docs/${encodeURIComponent('季度 报告.html')}`,
     )
 
     expect(response.status, '中文名不该被判成未知路径').toBe(200)
@@ -734,7 +752,7 @@ describe('工作区文件原件下载', () => {
     // URL 解析会把 docs/../.. 折叠掉，折叠后 generation 变成 "etc"——
     // 靠 generation 必须是数字这一步拒收，请求根本到不了上游。
     const response = await fetch(
-      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/%2e%2e/%2e%2e/etc/passwd`,
+      `${proxy.origin}/api/agent/files/view/tok/_/proj1/wsp_1/3/docs/%2e%2e/%2e%2e/etc/passwd`,
     )
 
     expect(response.status).toBe(400)
@@ -748,7 +766,7 @@ describe('工作区文件原件下载', () => {
     })
 
     const response = await fetch(
-      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/etc/passwd`,
+      `${proxy.origin}/api/agent/files/view/tok/_/proj1/wsp_1/etc/passwd`,
     )
 
     expect(response.status).toBe(400)

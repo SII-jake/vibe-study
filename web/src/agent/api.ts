@@ -354,6 +354,24 @@ export type AgentOption = { name: string; description: string }
 export const listAgents = (scopeID: string): Promise<AgentOption[]> =>
   requestJson<AgentOption[]>(`/api/agent/agents?scopeID=${encodeURIComponent(scopeID)}`)
 
+/**
+ * 换一枚查看令牌。
+ *
+ * sandbox iframe 里的文档是不透明来源，安卓 WebView 上它的请求不带会话 Cookie，
+ * 登录门卫会回 401「未登录」（用户 2026-12-15 真机报的错）；pdf.js 拉原件同理。
+ * 所以查看地址改按这枚短期令牌鉴权，放进路径段，子资源一并继承。
+ */
+export const mintViewToken = async (): Promise<string> => {
+  const response = await fetch('/api/agent/files/view-token', {
+    method: 'POST',
+    headers: activeConnHeaders(),
+  })
+  if (!response.ok) throw new Error(`查看链接获取失败（${response.status}）`)
+  const body = (await response.json()) as { token?: string }
+  if (typeof body.token !== 'string' || body.token === '') throw new Error('查看链接获取失败')
+  return body.token
+}
+
 /** 权限档位。label 与 description 由上游维护，客户端不写死文案。 */
 export type ControlProfileOption = { id: string; label: string; description: string }
 

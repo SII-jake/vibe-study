@@ -459,11 +459,13 @@ const ROUTES = [
      * 会全部打到默认后端。
      */
     match: (parts) => {
-      if (parts.length < 7 || parts[0] !== 'files' || parts[1] !== 'view') return null
-      const [conn, scopeID, workspaceID, generation] = parts.slice(2, 6)
-      return { conn, scopeID, workspaceID, generation, segments: parts.slice(6) }
+      if (parts.length < 8 || parts[0] !== 'files' || parts[1] !== 'view') return null
+      const [token, conn, scopeID, workspaceID, generation] = parts.slice(2, 7)
+      return { token, conn, scopeID, workspaceID, generation, segments: parts.slice(7) }
     },
-    rewrite: ({ conn, scopeID, workspaceID, generation, segments }) => {
+    rewrite: ({ token, conn, scopeID, workspaceID, generation, segments }, { viewTokens }) => {
+      // 令牌放在路径段里：sandbox iframe 里相对资源会继承同一前缀，子请求一并带令牌
+      if (!viewTokens || !viewTokens.verify(token)) return { invalid: '查看链接已失效，请重新打开' }
       // generation 必须是数字：URL 里的 ../ 会被规范化掉，光靠"有没有 .."挡不住
       // 形如 /3/docs/../../etc/passwd 的路径——规范化后 generation 会变成 "etc"。
       // 形状校验兜住这一类，路径再往上游发之前就拒掉。
@@ -678,6 +680,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
     if (!CONNECTION_ID.test(id)) return null
     return { id, name: id, baseUrl: `${bridgeBaseUrl}/t/${id}`, token: '' }
   }
+  const viewTokens = opts.viewTokens ?? null
   const maxBodyBytes = opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
   const prefix = '/api/agent'
 
@@ -697,7 +700,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
       return true
     }
 
-    const target = route.rewrite(route.match(parts), { query: url.searchParams })
+    const target = route.rewrite(route.match(parts), { query: url.searchParams, viewTokens })
     if (target.invalid) {
       sendJson(response, 400, { error: target.invalid })
       return true
