@@ -37,7 +37,7 @@ import { titleOf } from '../title.js'
 import { quoteTextOf } from '../quote.js'
 import { isFastUpScroll, outlineOf } from '../outline.js'
 import type { AgentAttachmentPart } from '../types.js'
-import { buildRawFileUrl, decodeFileResponse } from '../files.js'
+import { buildFileViewUrl, buildRawFileUrl, decodeFileResponse } from '../files.js'
 import { FileLinkContext } from '../../components/markdown/fileLinkContext.js'
 import { openPreviewFromContent } from '../../components/preview/fromFile.js'
 import styles from './Agent.module.css'
@@ -122,8 +122,8 @@ export const AgentView = () => {
           decodeFileResponse(body, path),
           path,
           buildRawFileUrl(workspace, path, scopeID),
-          // 内联地址：HTML 按网页打开、PDF 交给 pdf.js，都不经过下载
-          buildRawFileUrl(workspace, path, scopeID, { inline: true }),
+          // 路径式查看地址：HTML 里的相对资源能跟着解析，PDF 交给 pdf.js
+          buildFileViewUrl(workspace, path, scopeID),
         )
       })
       .catch((cause) => {

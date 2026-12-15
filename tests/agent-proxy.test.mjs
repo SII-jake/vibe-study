@@ -685,19 +685,58 @@ describe('工作区文件原件下载', () => {
     )
   })
 
-  it('inline=1 时不带 download=1：内嵌查看要的是内联响应，不是附件', async () => {
+  it('路径式查看：按原目录透传，且不带 download（内联响应才能嵌在 iframe 里）', async () => {
     const { upstream, proxy } = await wire((request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       response.end('<h1>hi</h1>')
     })
 
-    const response = await fetch(
-      `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=3&path=docs/a.html&inline=1`,
-    )
+    const response = await fetch(`${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/a.html`)
 
     expect(response.status).toBe(200)
     expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/a.html')
     expect(response.headers.get('content-type')).toContain('text/html')
+  })
+
+  it('路径式查看：兄弟资源落在同一前缀（HTML 里的相对引用才有得解析）', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/css' })
+      response.end('body{}')
+    })
+
+    await fetch(`${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/style.css`)
+
+    expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/style.css')
+  })
+
+  it('路径式查看：带 ../ 的地址被规范化挡在 workspace 之外', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/plain' })
+      response.end('x')
+    })
+
+    // URL 解析会把 docs/../.. 折叠掉，折叠后 generation 变成 "etc"——
+    // 靠 generation 必须是数字这一步拒收，请求根本到不了上游。
+    const response = await fetch(
+      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/%2e%2e/%2e%2e/etc/passwd`,
+    )
+
+    expect(response.status).toBe(400)
+    expect(upstream.calls.length).toBe(0)
+  })
+
+  it('路径式查看：非数字的 generation 直接拒收', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/plain' })
+      response.end('x')
+    })
+
+    const response = await fetch(
+      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/etc/passwd`,
+    )
+
+    expect(response.status).toBe(400)
+    expect(upstream.calls.length).toBe(0)
   })
 
   it('原字节与类型原样传回，不改写成 JSON', async () => {

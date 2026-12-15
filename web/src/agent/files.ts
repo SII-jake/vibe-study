@@ -65,13 +65,6 @@ export function buildRawFileUrl(
   workspace: AgentWorkspaceRef,
   path: string,
   scopeID: string,
-  options: {
-    /**
-     * 内嵌查看用：去掉上游的 attachment 头，让 iframe / PDF 渲染器能直接消费。
-     * 下载仍然用默认（带 attachment），两者不能混用（用户 2026-12-15）。
-     */
-    inline?: boolean
-  } = {},
 ): string | null {
   if (!workspace || workspace.id === '') return null
   const params = new URLSearchParams({
@@ -80,12 +73,39 @@ export function buildRawFileUrl(
     workspaceGeneration: String(workspace.generation),
     path,
   })
-  if (options.inline) params.set('inline', '1')
   // 下载地址会被原生壳/浏览器直接请求，带不了 X-Study-Conn：把连接放进查询串，
   // 否则多连接下永远打到默认后端，别的后端的文件下不了（用户 2026-12-06）。
   const conn = getActiveConn()
   if (conn !== '') params.set('conn', conn)
   return `/api/agent/files/raw?${params.toString()}`
+}
+
+/**
+ * 在应用内查看的地址（路径式）。
+ *
+ * 为什么不是一条 ?path=... 的查询地址：HTML 里写 `<link href="style.css">`、
+ * `<img src="./a.png">` 很常见，查询串没有目录语义，这些引用会解析到应用根、
+ * 全部 404。路径式地址让相对引用自然落到同一前缀，逐条再走一遍转发。
+ *
+ * 连接放在路径段里：相对 URL 不继承查询串，放 ?conn= 的话子资源会打到默认后端。
+ */
+export function buildFileViewUrl(
+  workspace: AgentWorkspaceRef,
+  path: string,
+  scopeID: string,
+): string | null {
+  if (!workspace || workspace.id === '') return null
+  const active = getActiveConn()
+  const conn = active === '' ? '_' : active
+  const segments = path.split('/').map(encodeURIComponent)
+  return [
+    '/api/agent/files/view',
+    encodeURIComponent(conn),
+    encodeURIComponent(scopeID),
+    encodeURIComponent(workspace.id),
+    String(workspace.generation),
+    ...segments,
+  ].join('/')
 }
 
 // ---------- 读取结果的解码 ----------

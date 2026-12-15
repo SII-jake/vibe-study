@@ -427,6 +427,47 @@ const ROUTES = [
   },
   {
     method: 'GET',
+    /**
+     * 路径式查看入口：给 iframe 一个能按目录解析相对地址的前缀。
+     *
+     * HTML 里写 <link href="style.css">、<img src="./a.png"> 很常见，查询式地址
+     * （?path=...）没有目录语义，这些引用会解析到应用根、全部 404（用户 2026-12-15）。
+     * 这里让 /files/view/<conn>/<scope>/<ws>/<gen>/docs/a.html 的兄弟资源自然落到
+     * 同一前缀，逐条再走一遍本转发。
+     *
+     * conn 放在路径段而不是查询串：相对 URL 不继承查询串，放 ?conn= 的话子资源
+     * 会全部打到默认后端。
+     */
+    match: (parts) => {
+      if (parts.length < 7 || parts[0] !== 'files' || parts[1] !== 'view') return null
+      const [conn, scopeID, workspaceID, generation] = parts.slice(2, 6)
+      return { conn, scopeID, workspaceID, generation, segments: parts.slice(6) }
+    },
+    rewrite: ({ conn, scopeID, workspaceID, generation, segments }) => {
+      // generation 必须是数字：URL 里的 ../ 会被规范化掉，光靠"有没有 .."挡不住
+      // 形如 /3/docs/../../etc/passwd 的路径——规范化后 generation 会变成 "etc"。
+      // 形状校验兜住这一类，路径再往上游发之前就拒掉。
+      if (!/^\d+$/.test(generation)) return { invalid: '路径不合法' }
+      let decoded
+      try {
+        decoded = segments.map(decodeURIComponent).join('/')
+      } catch {
+        return { invalid: '路径不合法' }
+      }
+      if (unsafeWorkspacePath(decoded)) return { invalid: '路径不合法' }
+      return {
+        // '_' 表示走默认连接；其余按连接 id 解析，放在 target 上由 handler 读取
+        conn: conn === '_' ? undefined : conn,
+        path: `/workspace/files/raw/${scopeTokenOf(scopeID)}/${workspaceID}/${encodeURIComponent(
+          generation,
+        )}/${segments.join('/')}`,
+      }
+    },
+    // 逐块转发：HTML 里引用的图片/字体可能很大，整份读进内存没必要
+    stream: true,
+  },
+  {
+    method: 'GET',
     match: (parts) =>
       parts.length === 2 && parts[0] === 'files' && parts[1] === 'raw' ? {} : null,
     /**
@@ -446,18 +487,12 @@ const ROUTES = [
       if (unsafeWorkspacePath(path)) return { invalid: '路径不合法' }
 
       const segments = path.split('/').map(encodeURIComponent)
-      /**
-       * inline=1：内嵌查看（HTML、图片、PDF 阅读器）要的是能被 iframe/renderer
-       * 直接消费的响应。带 download=1 时上游会加 attachment 与 X-Frame-Options: DENY，
-       * 那样只能下载、永远看不了（用户 2026-12-15）。
-       */
-      const inline = query.get('inline') === '1'
       return {
         path: `/workspace/files/raw/${scopeTokenOf(query.get('scopeID'))}/${encodeURIComponent(
           query.get('workspaceID'),
         )}/${encodeURIComponent(query.get('workspaceGeneration'))}/${segments.join('/')}`,
         // download=1 让上游带 attachment 头；字节与类型由本服务的通用透传送回
-        query: inline ? '' : 'download=1',
+        query: 'download=1',
       }
     },
     // 逐块转发：原件可能几十 MB（实测 PDF 42 MB），整份读进内存没必要
@@ -650,6 +685,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
     // 连接必须在表里：客户端不能自带目标地址
     // 头优先；`?conn=` 给浏览器直接发起的请求用（<img src>、下载链接带不了头）
     const requested =
+      String(target.conn ?? '').trim() ||
       String(request.headers['x-study-conn'] ?? '').trim() ||
       String(url.searchParams.get('conn') ?? '').trim() ||
       defaultId

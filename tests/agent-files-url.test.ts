@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 
-import { buildRawFileUrl } from '../web/src/agent/files.js'
+import { buildFileViewUrl, buildRawFileUrl } from '../web/src/agent/files.js'
 
 const workspace = { id: 'wsp_1', generation: 3 }
 
@@ -18,9 +18,16 @@ describe('原件地址', () => {
     expect(url).not.toContain('inline=1')
   })
 
-  it('inline 时带 inline=1，服务端据此去掉 attachment 头', () => {
-    const url = buildRawFileUrl(workspace, 'docs/a.html', 'proj1', { inline: true })
-    expect(url).toContain('inline=1')
+  it('查看地址是路径式：HTML 里的相对资源才能按目录解析', () => {
+    const url = buildFileViewUrl(workspace, 'docs/a.html', 'proj1')
+    // 目录结构原样保留在路径里，兄弟资源请求同一前缀
+    expect(url).toBe('/api/agent/files/view/_/proj1/wsp_1/3/docs/a.html')
+  })
+
+  it('查看地址里文件名要编码（中文、空格）', () => {
+    const url = buildFileViewUrl(workspace, '资料/季度 报告.html', 'proj1')
+    expect(url).toContain(encodeURIComponent('资料'))
+    expect(url).toContain(encodeURIComponent('季度 报告.html'))
   })
 
   it('没有工作区就没有地址', () => {
