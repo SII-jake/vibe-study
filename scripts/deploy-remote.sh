@@ -15,7 +15,8 @@
 #   4 读远端状态（HEAD、壳版本、服务端版本序号、强制更新底线）；已是最新就直接退出
 #   5 版本纪律检查，然后推送 main（22 端口不通自动改走 443）
 #   6 壳版本变了才重打 APK，连同更新策略送到远端并清掉旧包
-#   7 写服务端版本口径 → 结束远端后端触发 start_service.sh 重建 → 逐项核对线上口径
+#   7 同步远端依赖（package-lock 变了才装）→ 写服务端版本口径 → 结束远端后端触发
+#     start_service.sh 重建 → 逐项核对线上口径
 #
 # 三条红线：
 # - 远端只杀「cwd 是本仓库、命令行是 node server/index.mjs」的那一个进程，身份不匹配就中止，
@@ -220,6 +221,28 @@ REMOTE
 note "服务端版本 $SERVER_VERSION"
 
 step "7/7 触发远端重建并核对"
+
+# 依赖同步：新增依赖时必须先在远端装好，否则构建失败——而守护脚本没有 set -e，
+# 会拿旧 dist 起服务，表现成「部署看着完成、跑的仍是旧代码」（2026-12-15 实测：
+# 新增 pdfjs-dist 后远端构建失败，180s 后仍回旧 build-info）。
+# 顺序有讲究：先 pull 到本次提交，package-lock.json 才是新的，装出来的依赖才对。
+# 远端默认 PATH 里没有 node/npm，统一走 nvm 那一份。
+printf '   同步远端依赖'
+rssh bash -s -- "$REMOTE_REAL" <<'REMOTE' || die "远端依赖同步失败（git pull 或 npm install 出错，看上面输出）"
+export PATH="$HOME/.nvm/versions/node/v24.14.0/bin:$PATH"
+cd "$1" || exit 3
+BEFORE="$(sha256sum package-lock.json 2>/dev/null | cut -d' ' -f1)"
+git pull --ff-only --quiet || { echo "git pull 失败（远端可能有未跟踪文件挡住）" >&2; exit 4; }
+AFTER="$(sha256sum package-lock.json 2>/dev/null | cut -d' ' -f1)"
+if [ "$BEFORE" != "$AFTER" ] || [ ! -d node_modules ]; then
+  echo " → 依赖有变化，安装中"
+  npm install --no-audit --no-fund >/dev/null || exit 5
+  echo " → 依赖已装好"
+else
+  echo " → 依赖未变，跳过"
+fi
+REMOTE
+
 OLD_PID="$(rssh 'ss -tlnpH "sport = :8787" 2>/dev/null | grep -oP "pid=\K[0-9]+" | head -1' || true)"
 if [ -n "$OLD_PID" ]; then
   # PID 可能在读取瞬间退出：读不到就当身份不匹配处理，别让 set -e 直接掀翻
