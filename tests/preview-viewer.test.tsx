@@ -145,6 +145,23 @@ describe('在应用内打开', () => {
     expect(document.querySelector('[data-file-preview] [data-select-text]')).not.toBeNull()
   })
 
+  it('iframe 落在可选区里：壳才放行里面的长按复制', async () => {
+    open({
+      kind: 'text',
+      filename: 'report.html',
+      text: '<h1>hello</h1>',
+      viewUrl: '/api/agent/files/view/_/proj1/wsp_1/3/report.html',
+    })
+    await act(async () => {
+      openInAppButton()!.click()
+      await Promise.resolve()
+    })
+
+    const frame = document.querySelector('[data-viewer-frame]') as HTMLIFrameElement | null
+    // iframe 里的 pointerdown 不会冒泡到父文档；壳判 activeElement 时靠祖先上的标记
+    expect(frame?.closest('[data-select-text]'), 'iframe 必须在可选区祖先里').not.toBeNull()
+  })
+
   it('不提供查看地址时不给这个按钮（免得点开是空白）', () => {
     open({ kind: 'text', filename: 'a.txt', text: '正文' })
     expect(openInAppButton()).toBeNull()

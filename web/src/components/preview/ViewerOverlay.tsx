@@ -35,6 +35,10 @@ export const ViewerOverlay = ({
     <div
       className={styles.overlayViewer}
       data-file-viewer=""
+      // 整个查看器都算可选区：iframe 里的长按事件不会冒泡到父文档，
+      // 壳只能凭 activeElement（聚焦后会变成 iframe 元素）判断，
+      // 标记挂在这一层，它才在 iframe 祖先链上找得到（用户 2026-12-15）
+      data-select-text=""
       role="dialog"
       aria-modal="true"
       aria-label={filename}
