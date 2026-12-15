@@ -709,6 +709,22 @@ describe('工作区文件原件下载', () => {
     expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/style.css')
   })
 
+  it('路径式查看：中文/空格文件名（百分号编码）要能通', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      response.end('<h1>中文</h1>')
+    })
+
+    const response = await fetch(
+      `${proxy.origin}/api/agent/files/view/_/proj1/wsp_1/3/docs/${encodeURIComponent('季度 报告.html')}`,
+    )
+
+    expect(response.status, '中文名不该被判成未知路径').toBe(200)
+    expect(upstream.calls[0].url).toBe(
+      `/workspace/files/raw/cHJvajE/wsp_1/3/docs/${encodeURIComponent('季度 报告.html')}`,
+    )
+  })
+
   it('路径式查看：带 ../ 的地址被规范化挡在 workspace 之外', async () => {
     const { upstream, proxy } = await wire((request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/plain' })

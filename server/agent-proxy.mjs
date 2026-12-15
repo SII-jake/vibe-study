@@ -26,6 +26,26 @@ const SEGMENT_DOTTED = /^[A-Za-z0-9_.-]+$/
 
 const segmentSafe = (part) => SEGMENT.test(part) || (SEGMENT_DOTTED.test(part) && !part.includes('..'))
 
+/**
+ * 路径段安全性：额外接受百分号编码（中文文件名、空格）。
+ *
+ * 之前只认 `[A-Za-z0-9_.-]`，于是 `%E4%B8%AD%E6%96%87.html` 这类编码段整条被拒，
+ * 表现为「未知路径」404——中文名的文件在应用内打不开（用户 2026-12-15 报的错）。
+ * 解码后再判：分隔符、点段、空段仍然拒，不因为放开编码就给穿目录留口子。
+ */
+const segmentAllowed = (part) => {
+  if (!part.includes('%')) return segmentSafe(part)
+  let decoded
+  try {
+    decoded = decodeURIComponent(part)
+  } catch {
+    return false
+  }
+  if (decoded === '' || decoded === '.' || decoded === '..') return false
+  if (decoded.length > 255) return false
+  return !/[\/\\\0]/.test(decoded)
+}
+
 /** 权限档位的合法值，与上游 ControlProfile 枚举一致。 */
 const CONTROL_PROFILES = ['guarded', 'autonomous', 'full_access']
 
@@ -667,7 +687,7 @@ export function createAgentProxyHandler(opts = {}, fetchImpl = fetch) {
 
     const rest = url.pathname.slice(prefix.length).replace(/^\//, '')
     const parts = rest === '' ? [] : rest.split('/')
-    const safe = parts.every(segmentSafe)
+    const safe = parts.every(segmentAllowed)
 
     const route = safe
       ? ROUTES.find((candidate) => candidate.method === request.method && candidate.match(parts) !== null)
