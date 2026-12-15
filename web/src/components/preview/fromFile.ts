@@ -41,6 +41,8 @@ export function openPreviewFromContent(
   content: FileContent,
   fallbackName: string,
   rawUrl?: string | null,
+  /** 内联地址（不带 attachment）：HTML/PDF 用它「在应用内打开」 */
+  viewUrl?: string | null,
 ): void {
   const preview = toPreview(content)
   const fromBytes = () => {
@@ -57,6 +59,7 @@ export function openPreviewFromContent(
       truncated: preview.truncated,
       // 截断的那份不能当成品交出去；拿不到原件宁可先不给下载
       download: preview.truncated ? (fromRaw ?? undefined) : fromBytes,
+      viewUrl: viewUrl ?? undefined,
     })
     return
   }
@@ -71,6 +74,8 @@ export function openPreviewFromContent(
     note: translate('agentFilePreviewBinaryHint'),
     // 没有原件就没有可下载的东西：给个死按钮比不给更让人困惑
     download: fromRaw ?? undefined,
+    // PDF 这类交给应用内渲染器：WebView 没有内置阅读器，必须自己画
+    viewUrl: viewUrl ?? undefined,
   })
 }
 
@@ -112,6 +117,7 @@ export async function openPreviewFromUrl(
       filename,
       note: translate('agentFilePreviewBinaryHint'),
       download: () => downloadByUrl(src, filename),
+      viewUrl: src,
     })
     return
   }
@@ -125,6 +131,7 @@ export async function openPreviewFromUrl(
       filename,
       text,
       download: () => downloadByUrl(src, filename),
+      viewUrl: src,
     })
   } catch {
     // 读不回来也别让人空手：降级成"看不了但能下载"

@@ -65,6 +65,13 @@ export function buildRawFileUrl(
   workspace: AgentWorkspaceRef,
   path: string,
   scopeID: string,
+  options: {
+    /**
+     * 内嵌查看用：去掉上游的 attachment 头，让 iframe / PDF 渲染器能直接消费。
+     * 下载仍然用默认（带 attachment），两者不能混用（用户 2026-12-15）。
+     */
+    inline?: boolean
+  } = {},
 ): string | null {
   if (!workspace || workspace.id === '') return null
   const params = new URLSearchParams({
@@ -73,6 +80,7 @@ export function buildRawFileUrl(
     workspaceGeneration: String(workspace.generation),
     path,
   })
+  if (options.inline) params.set('inline', '1')
   // 下载地址会被原生壳/浏览器直接请求，带不了 X-Study-Conn：把连接放进查询串，
   // 否则多连接下永远打到默认后端，别的后端的文件下不了（用户 2026-12-06）。
   const conn = getActiveConn()

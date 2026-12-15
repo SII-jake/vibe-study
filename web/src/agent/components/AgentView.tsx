@@ -122,6 +122,8 @@ export const AgentView = () => {
           decodeFileResponse(body, path),
           path,
           buildRawFileUrl(workspace, path, scopeID),
+          // 内联地址：HTML 按网页打开、PDF 交给 pdf.js，都不经过下载
+          buildRawFileUrl(workspace, path, scopeID, { inline: true }),
         )
       })
       .catch((cause) => {

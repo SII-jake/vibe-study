@@ -159,3 +159,70 @@
 .spacer {
   flex: 1;
 }
+
+/* ---------- 在应用内打开（全屏查看器） ---------- */
+
+/* 比预览层高一层：从预览里点开，关掉后回到预览，不是回到对话 */
+.overlayViewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  background-color: #1b1b1b;
+  box-sizing: border-box;
+}
+
+.viewerBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.viewerName {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewerFrame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background-color: #fff;
+}
+
+.viewerNote {
+  padding: 24px;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 13px;
+}
+
+.pdfHost {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 24px;
+  /* 长文档连续滚动手感更稳，不触发整页回弹 */
+  overscroll-behavior: contain;
+}
+
+.pdfPage {
+  margin: 0 auto 8px;
+  max-width: 900px;
+  background-color: #fff;
+  border-radius: 4px;
+  /* 未渲染前先占位，滚动条长度才稳定（按需渲染的前提） */
+  min-height: 240px;
+}
+
+.pdfCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+}

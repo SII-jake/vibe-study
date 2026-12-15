@@ -446,12 +446,18 @@ const ROUTES = [
       if (unsafeWorkspacePath(path)) return { invalid: '路径不合法' }
 
       const segments = path.split('/').map(encodeURIComponent)
+      /**
+       * inline=1：内嵌查看（HTML、图片、PDF 阅读器）要的是能被 iframe/renderer
+       * 直接消费的响应。带 download=1 时上游会加 attachment 与 X-Frame-Options: DENY，
+       * 那样只能下载、永远看不了（用户 2026-12-15）。
+       */
+      const inline = query.get('inline') === '1'
       return {
         path: `/workspace/files/raw/${scopeTokenOf(query.get('scopeID'))}/${encodeURIComponent(
           query.get('workspaceID'),
         )}/${encodeURIComponent(query.get('workspaceGeneration'))}/${segments.join('/')}`,
         // download=1 让上游带 attachment 头；字节与类型由本服务的通用透传送回
-        query: 'download=1',
+        query: inline ? '' : 'download=1',
       }
     },
     // 逐块转发：原件可能几十 MB（实测 PDF 42 MB），整份读进内存没必要

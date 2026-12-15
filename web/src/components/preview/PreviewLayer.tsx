@@ -12,10 +12,15 @@ import { createPortal } from 'react-dom'
 
 import { useTranslate } from '../../i18n/index.js'
 import { IconButton } from '../base/IconButton.js'
-import { IconCloseOutline16, IconDownloadOutline16 } from '../base/icons.js'
+import {
+  IconCloseOutline16,
+  IconDownloadOutline16,
+  IconRightUpOutline14,
+} from '../base/icons.js'
 import { setOverlay } from '../../app/backGesture.js'
 import { usePreviewState, type PreviewTarget } from './previewState.js'
 import { downloadImageByUrl } from './imageDownload.js'
+import { ViewerOverlay } from './ViewerOverlay.js'
 import {
   IDENTITY_ZOOM,
   MIN_SCALE,
@@ -282,6 +287,7 @@ const TextPreviewBody = ({
   truncated,
   download,
   note,
+  viewUrl,
   onClose,
 }: {
   filename: string
@@ -289,9 +295,12 @@ const TextPreviewBody = ({
   truncated?: boolean
   download?: () => void
   note?: string
+  /** 原件地址：HTML 用它在应用内按网页打开，才看得到效果而不是源码 */
+  viewUrl?: string
   onClose: () => void
 }) => {
   const t = useTranslate()
+  const [viewing, setViewing] = useState(false)
   return createPortal(
     <div
       className={styles.overlayFile}
@@ -306,6 +315,14 @@ const TextPreviewBody = ({
         <div className={styles.header}>
           <span className={styles.name}>{filename}</span>
           <span className={styles.spacer} />
+          {viewUrl ? (
+            <IconButton
+              icon={<IconRightUpOutline14 />}
+              aria-label={t('previewOpenInApp')}
+              tooltip={t('previewOpenInApp')}
+              onClick={() => setViewing(true)}
+            />
+          ) : null}
           {download ? (
             <IconButton
               icon={<IconDownloadOutline16 />}
@@ -331,6 +348,9 @@ const TextPreviewBody = ({
           <div className={styles.note}>{t('agentFilePreviewTruncated')}</div>
         ) : null}
       </div>
+      {viewing && viewUrl ? (
+        <ViewerOverlay url={viewUrl} filename={filename} onClose={() => setViewing(false)} />
+      ) : null}
     </div>,
     document.body,
   )
@@ -354,6 +374,7 @@ const PreviewBody = ({ target, onClose }: { target: PreviewTarget; onClose: () =
         text={target.text}
         truncated={target.truncated}
         download={target.download}
+        viewUrl={target.viewUrl}
         onClose={onClose}
       />
     )
@@ -364,6 +385,7 @@ const PreviewBody = ({ target, onClose }: { target: PreviewTarget; onClose: () =
       text=""
       note={target.note}
       download={target.download}
+      viewUrl={target.viewUrl}
       onClose={onClose}
     />
   )

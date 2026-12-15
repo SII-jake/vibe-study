@@ -685,6 +685,21 @@ describe('工作区文件原件下载', () => {
     )
   })
 
+  it('inline=1 时不带 download=1：内嵌查看要的是内联响应，不是附件', async () => {
+    const { upstream, proxy } = await wire((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      response.end('<h1>hi</h1>')
+    })
+
+    const response = await fetch(
+      `${proxy.origin}/api/agent/files/raw?scopeID=proj1&workspaceID=wsp_1&workspaceGeneration=3&path=docs/a.html&inline=1`,
+    )
+
+    expect(response.status).toBe(200)
+    expect(upstream.calls[0].url).toBe('/workspace/files/raw/cHJvajE/wsp_1/3/docs/a.html')
+    expect(response.headers.get('content-type')).toContain('text/html')
+  })
+
   it('原字节与类型原样传回，不改写成 JSON', async () => {
     const { proxy } = await wire((request, response) => {
       response.writeHead(200, {

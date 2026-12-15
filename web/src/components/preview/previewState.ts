@@ -11,7 +11,14 @@ import { create } from 'zustand'
 
 export type PreviewTarget =
   /** 图片：src 已经是能直接塞进 <img> 的地址（资产图已换成读取路径） */
-  | { kind: 'image'; src: string; alt: string; download?: () => void }
+  | {
+      kind: 'image'
+      src: string
+      alt: string
+      download?: () => void
+      /** 能在应用内当网页打开时的地址（HTML/图片/PDF 原件） */
+      viewUrl?: string
+    }
   /** 文本文件：正文已读回 */
   | {
       kind: 'text'
@@ -20,9 +27,18 @@ export type PreviewTarget =
       /** 上游按行数上限截断时置真，预览层会说明"只显示开头" */
       truncated?: boolean
       download?: () => void
+      /** 原件地址：HTML 这类文本用它在应用内按网页打开，才看得到效果而不是源码 */
+      viewUrl?: string
     }
   /** 看不了的类型：如实说明，不假装能看 */
-  | { kind: 'unsupported'; filename: string; note: string; download?: () => void }
+  | {
+      kind: 'unsupported'
+      filename: string
+      note: string
+      download?: () => void
+      /** 内嵌查看地址：PDF 之类看不了正文但能交给渲染器的，靠它「在应用内打开」 */
+      viewUrl?: string
+    }
 
 type PreviewState = {
   current: PreviewTarget | null
