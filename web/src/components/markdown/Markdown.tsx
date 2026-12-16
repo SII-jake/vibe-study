@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react'
 import type { FragmentAskEntry } from '../messages/fragmentAsks.js'
+import type { TranslateAnchor } from '../messages/translateState.js'
 import type { Source } from '../../services/chat/view.js'
 import { toMdAst } from '../../services/markdown/parse.js'
 import { useScrollToBottom } from '../messages/scrollContext.js'
@@ -22,6 +23,7 @@ export const Markdown = memo(function Markdown({
   fragmentAsk,
   onAskOpen,
   returnAnchorText,
+  translateMarks,
 }: {
   content: string
   loading: boolean
@@ -35,6 +37,8 @@ export const Markdown = memo(function Markdown({
   onAskOpen?: (rootId: string) => void
   /** 「返回到这里」锚点原文（§二.5）：仅来源锚点消息注入 */
   returnAnchorText?: string | null
+  /** 翻译记号（用户 2026-12-16）：被翻译过的原文打可点开的记号 */
+  translateMarks?: TranslateAnchor[]
 }) {
   const scrollToBottom = useScrollToBottom()
   const throttledMarkdown = useThrottleMarkdownRender(content, loading)
@@ -52,6 +56,7 @@ export const Markdown = memo(function Markdown({
       fragmentAsk={fragmentAsk}
       onAskOpen={onAskOpen}
       returnAnchorText={returnAnchorText}
+      translateMarks={translateMarks}
     />
   ) : null
 })

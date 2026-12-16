@@ -4,6 +4,8 @@
 export type AskSelection = {
   anchorMessageId: string
   anchorText: string
+  /** 选区所在段落的文字：翻译时随原文一起交给模型，词义要靠它定 */
+  anchorContext: string
   fragmentIndex: number | null
   /** 选区所在栏（decisions/2026-11-19 §二.3 planAsk 的分流依据）：
    *  中栏选文追问两栏不动右栏起草；右栏选文追问当前右栏先沉中栏再起草。 */
@@ -40,9 +42,14 @@ export function readAskSelection(
   // 所在栏：选区宿主就近读栏容器；桌面双栏才铺这两条容器，手机单栏恒命中中栏
   const pane: 'main' | 'right' = messageHost.closest('[data-right-pane]') ? 'right' : 'main'
 
+  // 上下文取所在片段（顶层块），没有片段宿主的旧渲染退化为整条回答
+  const contextHost = fragmentHost ?? textHost
+  const anchorContext = (contextHost.textContent ?? '').replace(/\s+/g, ' ').trim()
+
   return {
     anchorMessageId: messageHost.getAttribute('data-message-id') ?? '',
     anchorText: text,
+    anchorContext,
     fragmentIndex:
       fragmentIndex !== null && Number.isNaN(fragmentIndex) === false ? fragmentIndex : null,
     pane,

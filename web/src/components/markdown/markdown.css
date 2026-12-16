@@ -406,6 +406,26 @@
   text-underline-offset: 4px;
 }
 
+/* 翻译过的片段（用户 2026-12-16）：虚线 + 淡底 + 「译」角标，点它重开译文浮层 */
+[data-translate-id] {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--dsw-alias-label-tertiary);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, transparent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+[data-translate-id]::after {
+  content: '译';
+  margin-left: 2px;
+  font-size: 10px;
+  line-height: 1;
+  vertical-align: super;
+  color: var(--dsw-alias-brand-primary);
+}
+
 /* 「返回到这里」高亮：来源片段淡底色标记 */
 [data-ask-return] {
   background: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);

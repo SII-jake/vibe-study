@@ -27,19 +27,30 @@ afterEach(() => {
 })
 
 describe('AskActionBar（选择后操作条）', () => {
-  it('渲染 追问 与 复制 两个操作', () => {
+  it('渲染 追问、复制 与 翻译 三个操作', () => {
     act(() => {
-      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="某段原文" onAsk={() => {}} onCopied={() => {}} />)
+      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="某段原文" onAsk={() => {}} onCopied={() => {}} onTranslate={() => {}} />)
     })
     const buttons = [...container.querySelectorAll('button')].map((b) => b.textContent)
     expect(buttons).toContain('追问')
     expect(buttons).toContain('复制')
+    expect(buttons).toContain('翻译')
+  })
+
+  it('点翻译带原文进入回调（由外层发起翻译并开浮层）', () => {
+    const onTranslate = vi.fn()
+    act(() => {
+      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="选中这句" onAsk={() => {}} onCopied={() => {}} onTranslate={onTranslate} />)
+    })
+    const translateBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '翻译') as HTMLButtonElement
+    act(() => { translateBtn.click() })
+    expect(onTranslate).toHaveBeenCalledTimes(1)
   })
 
   it('点追问带原文进入回调（由外层决定打开输入浮层）', () => {
     const onAsk = vi.fn()
     act(() => {
-      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="选中这句" onAsk={onAsk} onCopied={() => {}} />)
+      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="选中这句" onAsk={onAsk} onCopied={() => {}} onTranslate={() => {}} />)
     })
     const askBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '追问') as HTMLButtonElement
     act(() => { askBtn.click() })
@@ -54,7 +65,7 @@ describe('AskActionBar（选择后操作条）', () => {
     })
     const onCopied = vi.fn()
     act(() => {
-      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="要复制的原文" onAsk={() => {}} onCopied={onCopied} />)
+      root.render(<AskActionBar rect={{ top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect} anchorText="要复制的原文" onAsk={() => {}} onCopied={onCopied} onTranslate={() => {}} />)
     })
     const copyBtn = [...container.querySelectorAll('button')].find((b) => b.textContent === '复制') as HTMLButtonElement
     await act(async () => { copyBtn.click(); await Promise.resolve() })

@@ -1,11 +1,12 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { IconRefreshOutline16, IconWarningOutline16 } from '../base/icons.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { canContinueReply } from '../../services/chat/reply.js'
 import { continueReply, regenerateReply } from '../../services/chat/store.js'
 import type { FragmentAskEntry } from './fragmentAsks.js'
+import { useTranslateStore } from './translateState.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
 import type { AssistantMessage as AssistantMessageType } from '../../services/chat/types.js'
 import { openSettings } from '../settings/settingsDialogState.js'
@@ -70,6 +71,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   const copyText = responseText || notice?.text
   const waiting = streaming && view.steps.length === 0 && !view.answer && !message.thinking
   const summaryEntry = `${message.id}-summary`
+  // 翻译记号按消息过滤：译文流式增长时 anchors 引用不变，这里算出的数组也就稳定，
+  // 正文树不会每个字重排一遍
+  const translateAnchors = useTranslateStore((state) => state.anchors)
+  const translateMarks = useMemo(
+    () => translateAnchors.filter((anchor) => anchor.messageId === message.id),
+    [translateAnchors, message.id],
+  )
   return (
     <div className={styles.message} data-message-id={message.id} data-ask-source>
       {refused ? null : (
@@ -94,6 +102,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             fragmentAsk={fragmentAsk}
             onAskOpen={onChildOpen}
             returnAnchorText={returnAnchorText}
+            translateMarks={translateMarks}
           />
         </div>
       ) : null}

@@ -23,7 +23,7 @@ describe('AskActionBar 锚定', () => {
     const { AskActionBar } = await import('../web/src/components/messages/AskActionBar')
     const rect = { top: 200, left: 100, width: 88, height: 24, bottom: 224, right: 188 } as DOMRect
     act(() => {
-      root.render(<AskActionBar anchorText="某段原文" rect={rect} onAsk={() => {}} onCopied={() => {}} />)
+      root.render(<AskActionBar anchorText="某段原文" rect={rect} onAsk={() => {}} onCopied={() => {}} onTranslate={() => {}} />)
     })
     const bar = container.querySelector('[data-ask-bar]') as HTMLElement
     expect(bar).toBeTruthy()
@@ -36,12 +36,12 @@ describe('AskActionBar 锚定', () => {
     // 顶部空间不够时返到选区下方
     const rectTop = { top: 20, left: 10, width: 50, height: 20, bottom: 40, right: 60 } as DOMRect
     act(() => {
-      root.render(<AskActionBar anchorText="某段原文" rect={rectTop} onAsk={() => {}} onCopied={() => {}} />)
+      root.render(<AskActionBar anchorText="某段原文" rect={rectTop} onAsk={() => {}} onCopied={() => {}} onTranslate={() => {}} />)
     })
     const bar = container.querySelector('[data-ask-bar]') as HTMLElement
     // top < 48 时选下放
     expect(bar.style.top).toBe('48px') // bottom 40 + 8
-    // clamp 下限 EDGE_GAP(8) + BAR_HALF_WIDTH(96)：条身半宽不被视口裁切（防按钮挤成一坨）
-    expect(bar.style.left).toBe('104px')
+    // clamp 下限 EDGE_GAP(8) + BAR_HALF_WIDTH(104)：条身半宽不被视口裁切（防按钮挤成一坨）
+    expect(bar.style.left).toBe('112px')
   })
 })

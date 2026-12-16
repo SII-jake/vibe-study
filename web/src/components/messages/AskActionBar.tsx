@@ -2,8 +2,8 @@ import styles from './AskActionBar.module.css'
 
 /** 操作条自身高度的估计值（padding + 按钮行高），锚定上移按它取 */
 const BAR_HEIGHT = 48
-/** 两枚按钮合计宽度的保守估计（108px 按钮 ×2 + gap + padding），视口 clamp 用 */
-const BAR_HALF_WIDTH = 96
+/** 三枚按钮合计宽度的保守估计（追问/复制/翻译，各约 60px + gap + padding），视口 clamp 用 */
+const BAR_HALF_WIDTH = 104
 /** 与视口左右边缘保留的间隙 */
 const EDGE_GAP = 8
 
@@ -19,11 +19,14 @@ export function AskActionBar({
   rect,
   onAsk,
   onCopied,
+  onTranslate,
 }: {
   anchorText: string
   rect: DOMRect
   onAsk: () => void
   onCopied: () => void
+  /** 翻译选中内容：外层发起请求并开译文浮层 */
+  onTranslate: () => void
 }) {
   const copy = () => {
     navigator.clipboard?.writeText(anchorText).then(onCopied, onCopied)
@@ -47,6 +50,9 @@ export function AskActionBar({
       </button>
       <button type="button" className={styles.action} onClick={copy}>
         复制
+      </button>
+      <button type="button" className={styles.action} onClick={onTranslate}>
+        翻译
       </button>
     </div>
   )

@@ -1,0 +1,55 @@
+/* 译文浮层：无遮罩，layer 只做点外关闭的事件捕获 */
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+}
+
+.popover {
+  position: fixed;
+  box-sizing: border-box;
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-shadow-lv3);
+  /* 与 JS 给的中心坐标配合：left 是浮层中心 */
+  transform: translateX(-50%);
+}
+
+.head {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.anchor {
+  margin-bottom: 8px;
+  padding-left: 10px;
+  border-left: 3px solid var(--dsw-alias-brand-primary);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.body {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pending {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}

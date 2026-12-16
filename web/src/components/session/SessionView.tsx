@@ -25,6 +25,8 @@ import { setPaneRatio, useSettings } from '../../services/settings.js'
 import { ChatInput } from '../chatInput/ChatInput.js'
 import { MessageList } from '../messages/MessageList.js'
 import { AskActionBar } from '../messages/AskActionBar.js'
+import { TranslatePopover } from '../messages/TranslatePopover.js'
+import { startTranslate } from '../../services/chat/translate.js'
 import { buildAskTree, hasAskBranches } from '../messages/askTree.js'
 import { IconAskTreeOutline20, IconBackOutline20 } from '../base/icons.js'
 import { IconButton } from '../base/IconButton.js'
@@ -538,6 +540,19 @@ export const SessionView = ({
             window.getSelection()?.removeAllRanges()
             setAskSelection(null)
           }}
+          onTranslate={() => {
+            // 收起选区与操作条，再发起翻译并开浮层（译文不写进会话）
+            const captured = askSelection
+            window.getSelection()?.removeAllRanges()
+            setAskSelection(null)
+            startTranslate({
+              messageId: captured.anchorMessageId,
+              anchorText: captured.anchorText,
+              context: captured.anchorContext,
+              rect: captured.rect,
+              locale: useSettings.getState().locale,
+            })
+          }}
         />
       ) : null}
       {// 手机端 AskSheet 底部弹层（§三.2）：单格视口无可见起草位，以弹层承接
@@ -568,6 +583,8 @@ export const SessionView = ({
           }}
         />
       ) : null}
+      {/* 译文浮层（用户 2026-12-16）：点别处关闭；点原文上的记号能重开 */}
+      <TranslatePopover />
       {/* 追问树面板（decisions/2026-11-25-ask-tree-navigator.md §三）：点节点即跳转，
           目标进中栏（planJumpTo）——手机端单格视口自然退化成整屏下潜。
           currentId 取中栏节点；它未必是 lane 根，交给 askTreePath 归一即可。 */}
