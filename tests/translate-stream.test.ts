@@ -31,7 +31,6 @@ const input = {
   anchorText: 'The bank pays interest',
   context: 'The bank pays interest on deposits every month.',
   rect,
-  locale: 'zh-CN' as const,
 }
 
 // 两层异步生成器逐段吐出，微任务要排很多轮：等一个宏任务一次排空
@@ -41,6 +40,24 @@ beforeEach(() => {
   mock.mode = 'ok'
   mock.calls = []
   useTranslateStore.setState({ anchors: [], results: {}, activeId: null, activeRect: null })
+})
+
+describe('译文语言按原文语种定（用户 2026-12-16）', () => {
+  it('字母为主英译中，否则中译英——不看界面语言', async () => {
+    const targetOf = (id: string) =>
+      useTranslateStore.getState().anchors.find((anchor) => anchor.id === id)?.target
+
+    const english = startTranslate({ ...input, anchorText: 'Compound interest grows fast' })
+    const chinese = startTranslate({ ...input, anchorText: '复利增长得很快' })
+    const tie = startTranslate({ ...input, anchorText: 'AI 复利' })
+    const numbers = startTranslate({ ...input, anchorText: '2026-12-16' })
+    await flush()
+
+    expect(targetOf(english)).toBe('中文')
+    expect(targetOf(chinese)).toBe('English')
+    expect(targetOf(tie), '一样多不算字母为主').toBe('English')
+    expect(targetOf(numbers), '一个字母都没有按中译英').toBe('English')
+  })
 })
 
 describe('startTranslate', () => {

@@ -16,26 +16,30 @@ const reset = () =>
 
 beforeEach(reset)
 
-describe('targetLanguageOf：译成界面语言；原文已经是界面语言就译成另一种', () => {
-  it('中文界面 + 英文原文 → 中文', () => {
-    expect(targetLanguageOf('Compound interest grows fast', 'zh-CN').label).toBe('中文')
+describe('targetLanguageOf：字母为主就英译中，否则中译英（用户 2026-12-16）', () => {
+  it('主要是字母 → 中文', () => {
+    expect(targetLanguageOf('Compound interest grows fast').label).toBe('中文')
   })
 
-  it('中文界面 + 中文原文 → 英文', () => {
-    expect(targetLanguageOf('复利增长得很快', 'zh-CN').label).toBe('English')
+  it('主要是汉字 → 英文', () => {
+    expect(targetLanguageOf('复利增长得很快').label).toBe('English')
   })
 
-  it('英文界面 + 中文原文 → 英文', () => {
-    expect(targetLanguageOf('复利增长得很快', 'en-US').label).toBe('English')
+  it('汉字夹少量英文仍按汉字算 → 英文', () => {
+    expect(targetLanguageOf('这个 API 怎么用').label).toBe('English')
   })
 
-  it('英文界面 + 英文原文 → 中文', () => {
-    expect(targetLanguageOf('Compound interest grows fast', 'en-US').label).toBe('中文')
+  it('字母夹少量汉字仍按字母算 → 中文', () => {
+    expect(targetLanguageOf('The bank pays interest 每月').label).toBe('中文')
   })
 
-  it('空原文按界面语言', () => {
-    expect(targetLanguageOf('', 'zh-CN').label).toBe('中文')
-    expect(targetLanguageOf('', 'en-US').label).toBe('English')
+  it('一样多算「不是字母为主」→ 英文', () => {
+    expect(targetLanguageOf('AI 复利').label).toBe('English')
+  })
+
+  it('一个字母都没有（纯数字、空串）→ 英文', () => {
+    expect(targetLanguageOf('2026-12-16').label).toBe('English')
+    expect(targetLanguageOf('').label).toBe('English')
   })
 })
 

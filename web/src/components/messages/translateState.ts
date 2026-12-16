@@ -9,8 +9,6 @@
  */
 import { create } from 'zustand'
 
-import type { Locale } from '../../services/settings.js'
-
 /** 原文上的一个翻译标记：点它能重开译文浮层 */
 export type TranslateAnchor = {
   id: string
@@ -83,17 +81,13 @@ export const useTranslateStore = create<TranslateState>((set) => ({
 }))
 
 /**
- * 译成哪种语言。
+ * 译成哪种语言（用户 2026-12-16）：主要是字母就英译中，否则中译英。
  *
- * 口径：译成界面语言；原文本身已经是界面语言时，译成另一种（中文界面读英文原文
- * → 中文；读中文原文 → 英文；英文界面反之）。只数汉字与拉丁字母的占比，不做语种
- * 识别；两种一样多（或一个都没有）判不出语种，就按界面语言走。
+ * 只数汉字与拉丁字母：字母比汉字多算「字母为主」；一样多、或一个字母都没有
+ * （纯数字、符号、空串）都算「不是字母为主」，走中译英。不看界面语言。
  */
-export const targetLanguageOf = (text: string, locale: Locale): { code: 'zh' | 'en'; label: string } => {
-  const zh = { code: 'zh', label: '中文' } as const
-  const en = { code: 'en', label: 'English' } as const
+export const targetLanguageOf = (text: string): { code: 'zh' | 'en'; label: string } => {
   const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length
   const latin = (text.match(/[A-Za-z]/g) ?? []).length
-  if (cjk === latin) return locale === 'zh-CN' ? zh : en
-  return cjk > latin ? en : zh
+  return latin > cjk ? { code: 'zh', label: '中文' } : { code: 'en', label: 'English' }
 }

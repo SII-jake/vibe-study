@@ -550,7 +550,6 @@ export const SessionView = ({
               anchorText: captured.anchorText,
               context: captured.anchorContext,
               rect: captured.rect,
-              locale: useSettings.getState().locale,
             })
           }}
         />

@@ -7,7 +7,6 @@
  */
 import { streamMessage } from '../api/client.js'
 import type { CreateMessageRequest } from '../api/types.js'
-import type { Locale } from '../settings.js'
 import { targetLanguageOf, useTranslateStore } from '../../components/messages/translateState.js'
 
 const TRANSLATE_SYSTEM = '你是专业翻译。依据上下文确定词义与语气，只输出译文，不解释、不加引号。'
@@ -80,7 +79,6 @@ export function startTranslate(input: {
   anchorText: string
   context: string
   rect: DOMRect
-  locale: Locale
 }): string {
   const store = useTranslateStore.getState()
   const existing = store.anchors.find(
@@ -92,7 +90,7 @@ export function startTranslate(input: {
   }
 
   const id = existing?.id ?? newTranslateId()
-  const target = targetLanguageOf(input.anchorText, input.locale)
+  const target = targetLanguageOf(input.anchorText)
   if (!existing) {
     store.add({
       id,
