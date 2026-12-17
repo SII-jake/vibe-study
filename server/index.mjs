@@ -42,6 +42,8 @@ const agentHandler = createAgentProxyHandler({
 const connectionsHandler = createConnectionsHandler({
   connections,
   bridgeBaseUrl: config.synergyBaseUrl,
+  // 上线记录落盘：离线多久要跨天、跨重启累计（server/data/ 已 gitignore）
+  stateFile: join(here, 'data', 'connections-state.json'),
 })
 /** /api/agent/* 与其它 /api 共用同一道登录门卫：先过门，再交给各自处理器。 */
 const apiOrAgent = async (request, response) => {

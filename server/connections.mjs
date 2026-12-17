@@ -7,12 +7,49 @@
  * 默认连接仍从 SYNERGY_BASE_URL 来，保证老部署不改配置就能跑；
  * 额外连接写在 connections.json（gitignored）。
  */
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 import { stripSlash } from './config.mjs'
 
 /** 连接 id 会出现在请求头里，只接受小写字母、数字、下划线与连字符。 */
 const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/
+
+/** 离线多久就从选择列表里清掉：7 天（用户 2026-12-17：长时间 offline 的就清掉）。 */
+export const OFFLINE_HIDE_MS = 7 * 24 * 3600 * 1000
+
+/** 上线记录落盘的最小间隔：在线时间只需精确到天，不必每次探测都写盘。 */
+const SAVE_INTERVAL_MS = 60_000
+
+/**
+ * 每条连接的上线记录：{ [id]: { firstSeenAt, lastOnlineAt? } }。
+ *
+ * 为什么落盘：判断「离线多久」跨天，而服务端每次部署都会重启——只在内存里记，
+ * 计时器永远从 0 开始，永远清不掉。文件损坏按空记录起步，不拖死整个服务。
+ */
+function readSeen(filePath) {
+  if (!filePath) return {}
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+    const entries =
+      parsed && typeof parsed === 'object' && parsed.connections && typeof parsed.connections === 'object'
+        ? parsed.connections
+        : {}
+    const seen = {}
+    for (const [id, value] of Object.entries(entries)) {
+      if (!ID.test(id) || !value || typeof value !== 'object') continue
+      const firstSeenAt = Number(value.firstSeenAt)
+      const lastOnlineAt = Number(value.lastOnlineAt)
+      seen[id] = {
+        firstSeenAt: Number.isFinite(firstSeenAt) ? firstSeenAt : undefined,
+        lastOnlineAt: Number.isFinite(lastOnlineAt) ? lastOnlineAt : undefined,
+      }
+    }
+    return seen
+  } catch {
+    return {}
+  }
+}
 
 const normalize = (item) => {
   const id = String(item?.id ?? '').trim()
@@ -65,13 +102,33 @@ export function loadConnections(config, file) {
  * GET /api/connections：连接列表 + 在线状态。
  *
  * 探测结果缓存 10 秒：手机端切换面板会反复打开，不能每次都打一遍所有后端。
+ * 离线太久的连接不再返回（选择列表里清掉）；重新上线会自动回来。
  */
-export function createConnectionsHandler({ connections, bridgeBaseUrl }, fetchImpl = fetch) {
+export function createConnectionsHandler(
+  { connections, bridgeBaseUrl, stateFile = null, offlineHideMs = OFFLINE_HIDE_MS },
+  fetchImpl = fetch,
+) {
   const TTL = 10_000
   const cache = new Map()
   // 自动发现：bridge /healthz 的在线隧道（10s 缓存）。加一台 Synergy 只要把
   // client 连上，连接表不用改、后端不用重启。
   const health = { at: 0, tunnels: [] }
+  /** 上线记录：stateFile 为空时只在内存里（测试用），有文件时跨重启保留 */
+  const seen = readSeen(stateFile)
+  let lastSavedAt = 0
+
+  const saveSeen = (now) => {
+    if (!stateFile || now - lastSavedAt < SAVE_INTERVAL_MS) return
+    try {
+      mkdirSync(dirname(stateFile), { recursive: true })
+      const tempPath = `${stateFile}.tmp`
+      writeFileSync(tempPath, JSON.stringify({ connections: seen }), 'utf8')
+      renameSync(tempPath, stateFile)
+      lastSavedAt = now
+    } catch (cause) {
+      console.warn(`[study-api] 写连接上线记录失败：${cause.message}`)
+    }
+  }
 
   return async function connectionsHandler(request, response) {
     const now = Date.now()
@@ -127,7 +184,24 @@ export function createConnectionsHandler({ connections, bridgeBaseUrl }, fetchIm
       }),
     )
 
-    const body = JSON.stringify(items)
+    // 记上线时间：离线的连接从最后一次在线算起，从没在线过的从第一次见到算起
+    // （刚加进来的离线连接不能立刻消失）。
+    for (const item of items) {
+      const entry = seen[item.id] ?? {}
+      if (entry.firstSeenAt === undefined) entry.firstSeenAt = now
+      if (item.online) entry.lastOnlineAt = now
+      seen[item.id] = entry
+    }
+    saveSeen(now)
+
+    const visible = items.filter((item) => {
+      if (item.online) return true
+      const entry = seen[item.id]
+      const offlineSince = entry.lastOnlineAt ?? entry.firstSeenAt ?? now
+      return now - offlineSince <= offlineHideMs
+    })
+
+    const body = JSON.stringify(visible)
     response.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
