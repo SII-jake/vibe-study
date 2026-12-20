@@ -113,10 +113,12 @@ export const AgentComposer = () => {
     return merged.slice(0, 8)
   })()
 
+  // @ 引用只往正文里插一段文字，不依赖已有会话——草稿态（新对话）照样弹。
+  // 别再借斜杠命令那道「草稿态没有会话」的门：手机端新建对话就是草稿态，
+  // 借用之后打 @ 毫无反应（用户 2026-12-20）。
   const mentionOpen =
     mention !== null &&
     mention.query !== mentionDismissed &&
-    sessionID !== '' &&
     mentionItems.length > 0
   const mentionIndex = Math.min(mentionActive, Math.max(mentionItems.length - 1, 0))
 
