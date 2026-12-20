@@ -26,6 +26,7 @@ import { withViewToken } from '../../agent/files.js'
 import { showToast } from '../base/toastState.js'
 import {
   IDENTITY_ZOOM,
+  MAX_SCALE,
   MIN_SCALE,
   containSize,
   panBy,
@@ -123,9 +124,19 @@ const ImagePreviewBody = ({
     setActual(false)
   }, [src])
 
+  /** 视口内容盒（去掉遮罩那圈 padding）：img 的 max-width:100% 就是按它算的 */
   const viewportSize = (): Size => {
     const element = overlayRef.current
-    return { width: element?.clientWidth ?? 0, height: element?.clientHeight ?? 0 }
+    if (!element) return { width: 0, height: 0 }
+    const style = getComputedStyle(element)
+    const padX =
+      (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+    const padY =
+      (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+    return {
+      width: Math.max(0, element.clientWidth - padX),
+      height: Math.max(0, element.clientHeight - padY),
+    }
   }
 
   /** scale=1 时图片的显示尺寸（= 捏合放大后的边界依据） */
@@ -137,6 +148,23 @@ const ImagePreviewBody = ({
     )
     return fitted.width > 0 && fitted.height > 0 ? fitted : viewport
   }
+
+  /**
+   * 1:1 原尺寸相对「适应屏幕」的倍数（自然宽 / 适应屏幕后的宽）。
+   *
+   * 点一下放大走的就是这个倍数，和捏合共用同一套 transform——以前点一下切的是
+   * 另一套 CSS 布局，捏合起点却按 1 倍算，结果点开放大后捏合只能再放大、
+   * 缩不回去（用户 2026-12-20 真机反馈）。
+   */
+  const naturalRatio = (): number => {
+    const natural = imgRef.current?.naturalWidth ?? 0
+    const fitted = contentSize()
+    if (natural <= 0 || fitted.width <= 0) return MIN_SCALE
+    return Math.max(MIN_SCALE, natural / fitted.width)
+  }
+
+  /** 缩放下限之外的上限：原尺寸可能本来就超过 5 倍（窄屏看大图） */
+  const maxScale = (): number => Math.max(MAX_SCALE, naturalRatio())
 
   /** 指针坐标换算成"相对可视区中心"的偏移，作为缩放锚点 */
   const anchorOf = (point: { x: number; y: number }) => {
@@ -184,7 +212,8 @@ const ImagePreviewBody = ({
     pointers.current.set(event.pointerId, next)
 
     if (pointers.current.size >= 2 && pinch.current) {
-      const factor = pinchScale(pinch.current.zoom.scale, pinch.current.distance, spread())
+      const cap = maxScale()
+      const factor = pinchScale(pinch.current.zoom.scale, pinch.current.distance, spread(), cap)
       const start = pinch.current.zoom
       setZoom(
         zoomAt(
@@ -193,6 +222,7 @@ const ImagePreviewBody = ({
           anchorOf(midpoint()),
           viewportSize(),
           contentSize(),
+          cap,
         ),
       )
       moved.current = true
@@ -202,7 +232,7 @@ const ImagePreviewBody = ({
       const dx = next.x - previous.x
       const dy = next.y - previous.y
       if (Math.abs(dx) + Math.abs(dy) > 1) moved.current = true
-      setZoom((current) => panBy(current, dx, dy, viewportSize(), contentSize()))
+      setZoom((current) => panBy(current, dx, dy, viewportSize(), contentSize(), maxScale()))
     }
   }
 
@@ -226,6 +256,7 @@ const ImagePreviewBody = ({
           anchorOf({ x: event.clientX, y: event.clientY }),
           viewportSize(),
           contentSize(),
+          maxScale(),
         ),
       )
     }
@@ -237,7 +268,7 @@ const ImagePreviewBody = ({
   return createPortal(
     <div
       ref={overlayRef}
-      className={`${styles.overlayImage} ${actual ? styles.overlayImageActual : ''}`}
+      className={styles.overlayImage}
       data-image-preview=""
       data-actual={actual ? 'true' : undefined}
       data-zoom={zoomed ? zoom.scale.toFixed(2) : undefined}
@@ -260,7 +291,7 @@ const ImagePreviewBody = ({
       <OverlayActions onDownload={save} onClose={onClose} />
       <img
         ref={imgRef}
-        className={`${styles.image} ${actual ? styles.imageActual : ''}`}
+        className={styles.image}
         style={zoomed ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined}
         src={src}
         alt={alt}
@@ -270,12 +301,19 @@ const ImagePreviewBody = ({
             moved.current = false
             return
           }
-          // 放大状态下点一下先归位，再点才切 1:1——否则手指会误碰到"跳原尺寸"
+          // 放大状态下点一下先归位，再点才到 1:1——否则手指会误碰到"跳原尺寸"
           if (zoomed) {
             setZoom(IDENTITY_ZOOM)
+            setActual(false)
             return
           }
-          setActual((value) => !value)
+          if (actual) {
+            setActual(false)
+            return
+          }
+          // 1:1 原尺寸走缩放倍数（与捏合同一套），点开后仍能捏合缩小
+          setActual(true)
+          setZoom({ scale: naturalRatio(), x: 0, y: 0 })
         }}
       />
     </div>,
