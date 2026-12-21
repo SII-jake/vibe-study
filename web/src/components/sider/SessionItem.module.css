@@ -3,7 +3,7 @@
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  height: 40px;
+  min-height: 40px;
   padding: 9px 6px 9px 10px;
   border-radius: 12px;
   font-size: 14px;
@@ -30,13 +30,35 @@
   }
 }
 
-.title {
+.main {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
+  min-height: 22px;
+}
+
+.title {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   line-height: 18px;
+}
+
+.tags {
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.item.active .tags {
+  color: inherit;
+  opacity: 0.8;
 }
 
 .action {
@@ -67,7 +89,7 @@
 
 @media not all and (min-width: 768px) {
   .item {
-    height: 44px;
+    min-height: 44px;
     padding: 11px 6px 11px 12px;
     border-radius: 16px;
     font-size: 16px;

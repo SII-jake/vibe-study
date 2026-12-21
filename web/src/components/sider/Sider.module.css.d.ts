@@ -10,6 +10,11 @@ declare const styles: {
   readonly "searchIcon": string;
   readonly "searchInput": string;
   readonly "searchClear": string;
+  readonly "tagFilter": string;
+  readonly "tagRow": string;
+  readonly "tagChip": string;
+  readonly "tagChipActive": string;
+  readonly "tagCount": string;
   readonly "searchResults": string;
   readonly "searchItem": string;
   readonly "searchTitle": string;

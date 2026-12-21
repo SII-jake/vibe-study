@@ -2,6 +2,7 @@ import { createNodeStore, isValidNodesPayload } from './node-store.mjs'
 import { apiNeedsAuth } from './auth.mjs'
 import { isConfigured } from './config.mjs'
 import { createTaskStore } from './task-store.mjs'
+import { createAutoTagRunner } from './auto-tag.mjs'
 import { readBuildInfo } from './build-info.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -162,6 +163,8 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
   const taskStore = opts.taskStore ?? createTaskStore()
   /** 产物目录：健康检查据此报出「这份 dist 由哪次提交编译而来」 */
   const distDir = opts.distDir ?? DEFAULT_DIST_DIR
+  /** 自动打标签：默认用当前 nodeStore/config 建一个；生产在 index.mjs 注入带状态文件的实例 */
+  const autoTag = opts.autoTag ?? createAutoTagRunner({ nodeStore, config, fetchImpl })
 
   /**
    * 起一条上游流并逐帧记账。
@@ -322,6 +325,21 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
         return
       }
       sendJson(response, 200, { version: result.version })
+      return
+    }
+
+    // 自动打标签：GET 查进度与最近一次结果，POST 触发一次手动运行。
+    if (url.pathname === '/api/nodes/tags') {
+      if (request.method === 'GET') {
+        sendJson(response, 200, autoTag.status())
+        return
+      }
+      if (request.method === 'POST') {
+        void autoTag.run({ reason: 'manual' })
+        sendJson(response, 200, autoTag.status())
+        return
+      }
+      sendJson(response, 405, { error: '方法不被允许' })
       return
     }
 

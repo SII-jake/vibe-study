@@ -1,8 +1,10 @@
+import clsx from 'clsx'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
 import { searchChatSessions, type ChatSearchHit } from '../../services/chat/search.js'
+import { buildTagTree, findTagNode, sessionMatchesTag } from '../../services/chat/tags.js'
 import {
   newChat,
   removeSession,
@@ -51,13 +53,50 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
   const [now, setNow] = useState(Date.now)
-  const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
   // 聊天搜索（用户 2026-12-21）：标题 + 正文；输入防抖 150ms，结果只在侧栏内展示
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ChatSearchHit[] | null>(null)
   const trimmedQuery = query.trim()
+  // 标签快捷筛选（用户 2026-12-21）：标签是树状路径，选父标签覆盖其整棵子树
+  const [activeTag, setActiveTag] = useState<string | null>(null)
+  const tagTree = useMemo(() => buildTagTree(sessions), [sessions])
+  const activeNode = useMemo(() => findTagNode(tagTree, activeTag), [tagTree, activeTag])
+  const effectiveTag = activeNode ? activeTag : null
+  const visibleSessions = useMemo(
+    () =>
+      effectiveTag
+        ? sessions.filter((session) => sessionMatchesTag(session, effectiveTag))
+        : sessions,
+    [sessions, effectiveTag],
+  )
+  const groups = useMemo(
+    () => groupSessions(visibleSessions, now, t),
+    [visibleSessions, now, t],
+  )
+  const visibleResults = useMemo(
+    () =>
+      results === null
+        ? null
+        : effectiveTag
+          ? results.filter((hit) => sessionMatchesTag(hit.session, effectiveTag))
+          : results,
+    [results, effectiveTag],
+  )
+  const parentTagPath = (path: string) => {
+    const slash = path.lastIndexOf('/')
+    return slash >= 0 ? path.slice(0, slash) : null
+  }
+  // 第二行：当前标签有子标签就展示子标签；是叶子就展示同级兄弟（含自己，便于点回父级）
+  const childRowNodes = activeNode
+    ? activeNode.children.length > 0
+      ? activeNode.children
+      : (() => {
+          const parent = parentTagPath(activeNode.path)
+          return parent ? (findTagNode(tagTree, parent)?.children ?? []) : []
+        })()
+    : []
 
   useEffect(() => {
     if (trimmedQuery === '') {
@@ -79,6 +118,65 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       clearTimeout(timer)
     }
   }, [trimmedQuery, sessions])
+
+  const tagFilter =
+    tagTree.length > 0 ? (
+      <div className={styles.tagFilter} data-session-tag-filter>
+        <div className={styles.tagRow}>
+          {effectiveTag ? (
+            <button
+              type="button"
+              className={styles.tagChip}
+              data-session-tag-all
+              onClick={() => setActiveTag(null)}
+            >
+              {t('sessionTagFilterAll')}
+            </button>
+          ) : null}
+          {tagTree.map((node) => {
+            const active =
+              effectiveTag === node.path || (effectiveTag?.startsWith(`${node.path}/`) ?? false)
+            return (
+              <button
+                key={node.path}
+                type="button"
+                className={clsx(styles.tagChip, active && styles.tagChipActive)}
+                aria-pressed={active}
+                data-session-tag-chip={node.path}
+                onClick={() => setActiveTag((current) => (current === node.path ? null : node.path))}
+              >
+                {node.name}
+                <span className={styles.tagCount}>{node.count}</span>
+              </button>
+            )
+          })}
+        </div>
+        {childRowNodes.length > 0 ? (
+          <div className={styles.tagRow} data-session-tag-children>
+            {childRowNodes.map((node) => {
+              const active = effectiveTag === node.path
+              return (
+                <button
+                  key={node.path}
+                  type="button"
+                  className={clsx(styles.tagChip, active && styles.tagChipActive)}
+                  aria-pressed={active}
+                  data-session-tag-chip={node.path}
+                  onClick={() =>
+                    setActiveTag((current) =>
+                      current === node.path ? parentTagPath(node.path) : node.path,
+                    )
+                  }
+                >
+                  {node.name}
+                  <span className={styles.tagCount}>{node.count}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+      </div>
+    ) : null
 
   const searchSlot = (
     <div className={styles.searchWrap}>
@@ -110,6 +208,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           </button>
         ) : null}
       </div>
+      {tagFilter}
     </div>
   )
 
@@ -162,13 +261,13 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
               ))}
             </div>
           ))
-        ) : results === null ? null : results.length === 0 ? (
+        ) : visibleResults === null ? null : visibleResults.length === 0 ? (
           <div className={styles.searchEmpty} data-session-search-empty>
             {t('sessionSearchNoResult')}
           </div>
         ) : (
           <div className={styles.searchResults} data-session-search-results>
-            {results.map((hit) => (
+            {visibleResults.map((hit) => (
               <button
                 key={hit.session.id}
                 type="button"

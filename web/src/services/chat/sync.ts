@@ -253,8 +253,27 @@ export async function pullSessions(
   }
 }
 
+const sameTagList = (a?: string[], b?: string[]) => {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  return a.every((tag, index) => tag === b[index])
+}
+
 /**
- * 会话合并：同 id 按 updatedAt 取新；一方独有直接保留。
+ * 同一会话合并：内容按 updatedAt 取新（同刻远端优先）；标签独立于消息内容，
+ * 较新一侧没有标签而另一侧有时沿用另一侧的（服务端夜间打标签不会被本地旧推送抹掉）。
+ */
+const mergeSession = (local: Session, remote: Session): Session => {
+  const newer = remote.updatedAt >= local.updatedAt ? remote : local
+  const older = newer === remote ? local : remote
+  const newerHasTags = Array.isArray(newer.tags) && newer.tags.length > 0
+  const olderHasTags = Array.isArray(older.tags) && older.tags.length > 0
+  if (newerHasTags || !olderHasTags) return newer
+  return { ...newer, tags: older.tags, taggedMessageCount: older.taggedMessageCount }
+}
+
+/**
+ * 会话合并：同 id 按 updatedAt 取新（标签按 mergeSession 规则保留）；一方独有直接保留。
  * deletedIds 里的 id 一律丢弃（墓碑优先于远端快照）。
  */
 export function mergeSessions(
@@ -267,10 +286,22 @@ export function mergeSessions(
   for (const s of remote) {
     if (deletedIds.has(s.id)) continue
     const existing = merged.get(s.id)
-    if (!existing || s.updatedAt >= existing.updatedAt) merged.set(s.id, s)
+    merged.set(s.id, existing ? mergeSession(existing, s) : s)
   }
   for (const id of deletedIds) merged.delete(id)
   return [...merged.values()]
+}
+
+/**
+ * 远端合并结果相对本地是否有变化（updatedAt / 标题 / 标签等轻量字段）：
+ * 决定是否把远端会话写回本地库；标签变化时 updatedAt 不变，不能只看 updatedAt。
+ */
+export const remoteSessionDiffers = (local: Session | undefined, remote: Session): boolean => {
+  if (!local) return true
+  if (local.updatedAt !== remote.updatedAt) return true
+  if (local.title !== remote.title) return true
+  if ((local.taggedMessageCount ?? 0) !== (remote.taggedMessageCount ?? 0)) return true
+  return !sameTagList(local.tags, remote.tags)
 }
 
 /** 执行一次推送（含 409 自愈重推）。 */
@@ -305,6 +336,10 @@ export function schedulePush(sessions: Session[], fetchImpl: SyncFetch, debounce
     uploadChain = uploadChain.then(() => runPush(task.sessions, task.fetchImpl))
   }, debounceMs)
 }
+
+/** 立即把本地整棵快照推给服务端（不等防抖；手动打标签前确保服务端拿到最新会话）。 */
+export const pushSessionsNow = (sessions: Session[], fetchImpl: SyncFetch = fetch): Promise<void> =>
+  runPush(sessions, fetchImpl)
 
 /** 立即执行尚未触发的防抖推送，并等待所有在飞的推送上链完成（测试/切页前冲刷）。 */
 export const flushPush = async (): Promise<void> => {

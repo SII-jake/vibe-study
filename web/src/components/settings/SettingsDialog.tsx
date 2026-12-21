@@ -15,6 +15,7 @@ import {
   exportHistory,
   importHistory,
 } from '../../services/chat/backup.js'
+import { runAutoTag } from '../../services/chat/autoTag.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { useChatStore } from '../../services/chat/store.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -108,6 +109,7 @@ const SettingsContent = () => {
               <ApiKeyField editor={apiKeyEditor} />
               <ImportHistory historyImport={historyImport} disabled={historyBusy} />
               <ExportHistory disabled={historyBusy} />
+              <AutoTagSetting disabled={historyBusy} />
               <SettingCell
                 label={t('deleteAllSessions')}
                 status={null}
@@ -495,6 +497,65 @@ const ImportHistory = ({
 }
 
 /** 将全部会话及图片导出为 ZIP 文件并下载 */
+/** 自动打标签：手动触发服务端批量打标签，轮询进度并显示结果 */
+const AutoTagSetting = ({ disabled }: { disabled: boolean }) => {
+  const t = useTranslate()
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
+  const [status, setStatus] = useState<Status>(null)
+  const busyRef = useRef(false)
+
+  const start = async () => {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setStatus(null)
+    setProgress(null)
+    try {
+      const final = await runAutoTag({
+        onStatus: (current) => {
+          if (current.running) setProgress({ done: current.done, total: current.total })
+        },
+      })
+      const result = final.lastResult
+      if (result?.error) {
+        setStatus({ key: 'autoTagFailed', params: { message: result.error }, error: true })
+      } else if ((result?.tagged ?? 0) > 0) {
+        setStatus({ key: 'autoTagDone', params: { count: result?.tagged ?? 0 } })
+      } else {
+        setStatus({ key: 'autoTagNothing' })
+      }
+    } catch (error) {
+      setStatus(errorStatus('autoTagFailed', error))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+      setProgress(null)
+    }
+  }
+
+  const shown: Status = progress ? { key: 'autoTagProgress', params: progress } : status
+
+  return (
+    <SettingCell
+      label={t('autoTagSessions')}
+      description={t('autoTagDescription')}
+      status={shown}
+      action={
+        <Button
+          variant="outlined"
+          size="m"
+          className={styles.cellButton}
+          disabled={disabled || busy}
+          onClick={() => void start()}
+        >
+          {t('autoTagStart')}
+        </Button>
+      }
+    />
+  )
+}
+
 const ExportHistory = ({ disabled }: { disabled: boolean }) => {
   const t = useTranslate()
   const empty = useChatStore((state) => state.sessions.length === 0)

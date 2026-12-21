@@ -55,7 +55,15 @@ export const SessionItem = memo(function SessionItem({
         closeMobileSider()
       }}
     >
-      <div className={styles.title}>{displayTitle}</div>
+      <div className={styles.main}>
+        <div className={styles.title}>{displayTitle}</div>
+        {session.tags && session.tags.length > 0 ? (
+          <div className={styles.tags} title={session.tags.join(' · ')}>
+            {session.tags.slice(0, 2).join(' · ')}
+            {session.tags.length > 2 ? ' …' : ''}
+          </div>
+        ) : null}
+      </div>
       <div className={styles.action} onClick={(event) => event.stopPropagation()}>
         <Menu
           options={[

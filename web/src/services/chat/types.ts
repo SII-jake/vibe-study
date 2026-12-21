@@ -129,10 +129,14 @@ export type Session = {
   messages: Message[]
   /** undefined 表示线性消息列表；null 表示空会话。 */
   rootMessageId?: string | null
+  /** 自动打标签生成的分类标签路径（层级用 / 分隔，如「编程/前端」）；未打标签时缺省。 */
+  tags?: string[]
+  /** 上次打标签时的消息条数：新增达到阈值后才会重新打标签。 */
+  taggedMessageCount?: number
 }
 
 /** 会话列表元数据；消息只在打开会话时加载。 */
-export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt'>
+export type SessionSummary = Pick<Session, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'tags'>
 
 /** 显式提取字段，避免将完整会话的消息带进列表。 */
 export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
@@ -140,4 +144,5 @@ export const toSessionSummary = (session: SessionSummary): SessionSummary => ({
   title: session.title,
   createdAt: session.createdAt,
   updatedAt: session.updatedAt,
+  ...(session.tags && session.tags.length > 0 ? { tags: session.tags } : {}),
 })

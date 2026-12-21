@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { isConfigured, loadServerConfig, withEnvSource } from './config.mjs'
 import { createHandler } from './handler.mjs'
+import { createNodeStore } from './node-store.mjs'
+import { createAutoTagRunner, createAutoTagScheduler } from './auto-tag.mjs'
 import { createAppVersionHandler } from './app-version.mjs'
 import { createStaticHandler } from './static.mjs'
 import { createAuthHandler } from './auth.mjs'
@@ -23,7 +25,14 @@ if (!isConfigured(config)) {
   console.warn('[study-api] 未配置 AI_API_KEY 或 AI_MODEL，/api/chat 将返回 503。')
 }
 
-const apiHandler = createHandler(config, fetch, { distDir })
+const nodeStore = createNodeStore()
+const autoTag = createAutoTagRunner({
+  nodeStore,
+  config,
+  stateFile: join(here, 'data', 'auto-tag-state.json'),
+  log: (message) => console.log(message),
+})
+const apiHandler = createHandler(config, fetch, { distDir, nodeStore, autoTag })
 const appVersionHandler = createAppVersionHandler(distDir)
 const staticHandler = createStaticHandler(distDir, { auth: config.auth })
 /** 连接表：默认连接来自 SYNERGY_BASE_URL，额外后端写在 server/connections.json。 */
@@ -72,6 +81,9 @@ const apiOrAgent = async (request, response) => {
   return true
 }
 const authHandler = createAuthHandler(config.auth, apiOrAgent)
+
+// 每晚自动打标签（Asia/Shanghai 22:00 起，每晚一次）；启动时也会检查一次
+createAutoTagScheduler(autoTag)
 
 createServer((request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost')
