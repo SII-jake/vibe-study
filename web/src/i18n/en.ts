@@ -119,11 +119,11 @@ export const en = {
   apiKeyVerificationFailed: 'Verification failed: {message}',
   historyImport: 'Import chat history',
   historyImportDescription:
-    'Importing chat history adds chats and images not yet on this device; existing chats stay as they are. A backup ZIP of your current chats is downloaded first. Supports ZIP files exported from DeepSeek.',
+    'Importing chat history adds chats and images not yet on this device; existing chats stay as they are. Your current chats are backed up on the server first. Supports ZIP files exported from DeepSeek.',
   historyImportedOne: 'Imported 1 chat',
   historyImported: 'Imported {count} chats',
   historyImportNone: 'No new chats to import (existing chats are unchanged)',
-  historyBackupFailed: 'Could not back up your current chats before importing; import cancelled',
+  historyBackupFailed: 'Could not back up your current chats on the server before importing; import cancelled',
   historyImportFailed:
     'File import failed. The file format may be invalid, or the ZIP file may use an older chat export format. Please export your chat history from DeepSeek again and retry the import.',
   historyExportFailed: 'Export failed: {message}',

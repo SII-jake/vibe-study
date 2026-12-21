@@ -1,6 +1,6 @@
 import { formatDate } from '../../utils/format.js'
-import { triggerDownload } from '../../agent/files.js'
 import * as db from './db.js'
+import { flushPush } from './sync.js'
 import { mergeHistory, replaceHistory, useChatStore } from './store.js'
 import type { Session } from './types.js'
 
@@ -17,19 +17,6 @@ const enqueueBackup = <T>(run: () => Promise<T>): Promise<T> => {
 }
 
 const backupFileName = (date: Date) => `deepseek_data-${formatDate(date)}.zip`
-/** 导入前的自动备份另起一个名字：与手动导出的文件区分开 */
-const preImportBackupName = (name: string) => name.replace(/\.zip$/, '-before-import.zip')
-
-/** Blob → 字节：优先 arrayBuffer，旧环境（jsdom）退回 FileReader。 */
-const blobToBytes = (blob: Blob): Promise<Uint8Array> =>
-  typeof blob.arrayBuffer === 'function'
-    ? blob.arrayBuffer().then((buffer) => new Uint8Array(buffer))
-    : new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
-        reader.onerror = () => reject(reader.error ?? new Error('读取备份失败'))
-        reader.readAsArrayBuffer(blob)
-      })
 
 /** 把当前全部历史打成导出格式的 ZIP（不排队，调用方自己持有队列）。 */
 const buildExport = async (): Promise<{ name: string; blob: Blob }> => {
@@ -58,29 +45,24 @@ export const exportHistory = (): Promise<{ name: string; blob: Blob }> =>
   enqueueBackup(buildExport)
 
 /**
- * 导入前自动备份：把当前全部历史导出成 ZIP 并触发下载。
- * 失败时抛 BackupError('historyBackupFailed')，由 importHistory 中止本次导入。
+ * 导入前自动备份：只在服务端另存一份当前同步快照，不向本地下载任何文件。
+ * 先把待推送的本地改动冲刷上去，服务端快照才是「导入前」的完整历史；
+ * 再请服务端把快照落成备份文件。失败时抛 BackupError('historyBackupFailed')，由 importHistory 中止本次导入。
  */
 const backupBeforeImport = async (): Promise<void> => {
-  let exported: { name: string; blob: Blob }
-  let bytes: Uint8Array
   try {
-    exported = await buildExport()
-    bytes = await blobToBytes(exported.blob)
+    await flushPush()
+    const response = await fetch('/api/nodes/backup', { method: 'POST' })
+    if (!response.ok) throw new Error(`backup failed: ${response.status}`)
   } catch {
     // 备份做不出来就不导入：没有兜底的情况下继续合并，用户等于没有退路
     throw new BackupError('historyBackupFailed')
   }
-  triggerDownload({
-    filename: preImportBackupName(exported.name),
-    mimeType: 'application/zip',
-    bytes,
-  })
 }
 
 /**
- * 增量导入：先检查 ZIP 格式与版本；通过后先把当前全部历史自动导出成 ZIP 下载
- * （导入前的备份，失败则中止导入），再从 ZIP 流式写入暂存，成功才把本地没有的
+ * 增量导入：先检查 ZIP 格式与版本；通过后先在服务端备份当前同步快照
+ * （失败则中止导入），再从 ZIP 流式写入暂存，成功才把本地没有的
  * 会话与图片原件并入，已有会话与草稿保持不变。返回本次新增的会话数。
  */
 export const importHistory = (file: File): Promise<number> =>

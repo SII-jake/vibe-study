@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -138,6 +138,34 @@ describe('/api/nodes', () => {
       expect((await bad({ baseVersion: 'x', nodes: [] })).status).toBe(400)
       expect((await bad({ nodes: [] })).status).toBe(400)
       expect(store.getVersion()).toBe(0)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('POST /api/nodes/backup 把当前快照另存到 backups/ 下，不动正式数据', async () => {
+    const { createHandler } = await import('../server/handler.mjs')
+    const store = createNodeStore({ filePath: join(dir, 'nodes.json') })
+    store.save([NODE_A], 0)
+    const handler = createHandler(
+      { baseUrl: '', apiKey: '', model: '', models: [], serperKey: '', jinaKey: '' },
+      fetch,
+      { nodeStore: store },
+    )
+    const running = await serve(handler)
+    try {
+      const response = await fetch(`${running.base}/api/nodes/backup`, { method: 'POST' })
+      expect(response.status).toBe(200)
+      const body = await response.json()
+      expect(body.ok).toBe(true)
+      expect(body.version).toBe(1)
+
+      const backups = readdirSync(join(dir, 'backups'))
+      expect(backups).toHaveLength(1)
+      expect(backups[0]).toMatch(/^learn-nodes-.*\.json$/)
+      const saved = JSON.parse(readFileSync(join(dir, 'backups', backups[0]), 'utf8'))
+      expect(saved).toEqual({ version: 1, nodes: [NODE_A] })
+      expect(store.getVersion(), '备份不改正式版本').toBe(1)
     } finally {
       await running.close()
     }

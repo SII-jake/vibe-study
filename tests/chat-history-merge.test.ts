@@ -5,7 +5,7 @@
  * 原来导入会用 ZIP 里的会话替换本地全部会话与图片原件；现在只补本地没有的，
  * 已有会话、草稿、当前打开的会话都不动。
  *
- * 导入前还会先把当前全部历史自动导出成 ZIP 下载下来当备份（用户 2026-12-21），
+ * 导入前会先在服务端备份当前同步快照（用户 2026-12-21，不下载文件），
  * 备份失败就中止导入。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,11 +42,6 @@ const archiveMock = vi.hoisted(() => ({
   importArchive: vi.fn(async () => {}),
 }))
 vi.mock('../web/src/services/chat/history/importArchive.js', () => archiveMock)
-
-const exportMock = vi.hoisted(() => ({
-  exportArchive: vi.fn(async () => new Blob(['zip-backup'], { type: 'application/zip' })),
-}))
-vi.mock('../web/src/services/chat/history/exportArchive.js', () => exportMock)
 
 const { mergeHistory, useChatStore } = await import('../web/src/services/chat/store.js')
 const { BackupError, importHistory } = await import('../web/src/services/chat/backup.js')
@@ -88,7 +83,8 @@ let downloads: ReturnType<typeof watchDownloads>
 
 beforeEach(() => {
   vi.clearAllMocks()
-  exportMock.exportArchive.mockResolvedValue(new Blob(['zip-backup'], { type: 'application/zip' }))
+  // 导入前会请求服务端备份；默认给个成功的桩，具体用例再覆盖
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200 })))
   delete (window as unknown as { VibeDownload?: unknown }).VibeDownload
   downloads = watchDownloads()
   useChatStore.setState({
@@ -107,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   downloads.restore()
   delete (window as unknown as { VibeDownload?: unknown }).VibeDownload
+  vi.unstubAllGlobals()
 })
 
 describe('增量导入历史对话', () => {
@@ -166,14 +163,17 @@ describe('增量导入历史对话', () => {
   })
 })
 
-describe('导入前自动备份当前历史', () => {
-  it('先把当前全部历史导出成 ZIP 下载，再做合并', async () => {
+describe('导入前自动备份当前历史（服务端）', () => {
+  const okResponse = () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+
+  it('先请服务端备份，再做合并；不在本地下载任何文件', async () => {
     dbMock.mergeStaging.mockResolvedValue([newSummary])
     const order: string[] = []
-    exportMock.exportArchive.mockImplementation(async () => {
-      order.push('export')
-      return new Blob(['zip-backup'], { type: 'application/zip' })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      order.push(`backup:${String(input)}`)
+      return okResponse()
     })
+    vi.stubGlobal('fetch', fetchMock)
     dbMock.mergeStaging.mockImplementation(async () => {
       order.push('merge')
       return [newSummary]
@@ -181,14 +181,16 @@ describe('导入前自动备份当前历史', () => {
 
     await importHistory(new File(['zip'], 'deepseek_data.zip', { type: 'application/zip' }))
 
-    expect(order, '备份必须先于合并').toEqual(['export', 'merge'])
-    expect(exportMock.exportArchive).toHaveBeenCalledTimes(1)
-    expect(downloads.downloads).toHaveLength(1)
-    expect(downloads.downloads[0]).toMatch(/^deepseek_data-\d{4}-\d{2}-\d{2}-before-import\.zip$/)
+    expect(order, '备份必须先于合并').toEqual(['backup:/api/nodes/backup', 'merge'])
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/nodes/backup',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(downloads.downloads, '备份只在服务端，不下载文件').toHaveLength(0)
   })
 
-  it('备份失败则中止导入，不写任何数据', async () => {
-    exportMock.exportArchive.mockRejectedValue(new Error('磁盘已满'))
+  it('服务端备份失败则中止导入，不写任何数据', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500 })))
 
     const error = await importHistory(
       new File(['zip'], 'deepseek_data.zip', { type: 'application/zip' }),
@@ -201,35 +203,15 @@ describe('导入前自动备份当前历史', () => {
   })
 
   it('文件格式不对时不做备份，也不合并', async () => {
+    const fetchMock = vi.fn(async () => okResponse())
+    vi.stubGlobal('fetch', fetchMock)
     archiveMock.checkArchiveFormat.mockRejectedValueOnce(new BackupError('backupUnrecognized'))
 
     await expect(
       importHistory(new File(['bad'], 'bad.zip', { type: 'application/zip' })),
     ).rejects.toThrow()
 
-    expect(exportMock.exportArchive).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(dbMock.mergeStaging).not.toHaveBeenCalled()
-  })
-
-  it('手机壳里有下载桥时，备份走原生保存而不是 <a download>', async () => {
-    const saved: Array<{ filename: string; mimeType: string }> = []
-    ;(window as unknown as { VibeDownload: unknown }).VibeDownload = {
-      saveUrl: () => false,
-      beginSave: (filename: string, mimeType: string) => {
-        saved.push({ filename, mimeType })
-        return 'tok'
-      },
-      appendSave: () => true,
-      finishSave: () => true,
-      cancelSave: () => {},
-    }
-    dbMock.mergeStaging.mockResolvedValue([newSummary])
-
-    await importHistory(new File(['zip'], 'deepseek_data.zip', { type: 'application/zip' }))
-
-    expect(saved).toHaveLength(1)
-    expect(saved[0]!.filename).toMatch(/-before-import\.zip$/)
-    expect(saved[0]!.mimeType).toBe('application/zip')
-    expect(downloads.downloads, '走桥时不再点 <a download>').toHaveLength(0)
   })
 })

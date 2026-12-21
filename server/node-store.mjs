@@ -11,10 +11,13 @@
  * 不让一次坏盘把整个服务拖死。
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 export const DEFAULT_NODE_FILE = 'server/data/learn-nodes.json'
+
+/** 服务端备份保留份数：每次导入前备份一份，多了没意义还占盘。 */
+const BACKUP_KEEP = 20
 
 function readSnapshot(filePath) {
   try {
@@ -55,6 +58,25 @@ export function createNodeStore({ filePath = DEFAULT_NODE_FILE } = {}) {
       snapshot = { version: snapshot.version + 1, nodes }
       persistSnapshot(filePath, snapshot)
       return { ok: true, version: snapshot.version }
+    },
+
+    /**
+     * 把当前快照另存一份到数据文件旁的 backups/ 下（导入历史对话前的服务端备份）。
+     * 只保留最近 BACKUP_KEEP 份；返回备份文件名。
+     */
+    backup(now = new Date()) {
+      const dir = join(dirname(filePath), 'backups')
+      mkdirSync(dir, { recursive: true })
+      const stamp = now.toISOString().replace(/[:.]/g, '-')
+      const name = `learn-nodes-${stamp}.json`
+      writeFileSync(join(dir, name), JSON.stringify(snapshot), 'utf8')
+      const files = readdirSync(dir)
+        .filter((entry) => entry.startsWith('learn-nodes-') && entry.endsWith('.json'))
+        .sort()
+      for (const old of files.slice(0, Math.max(0, files.length - BACKUP_KEEP))) {
+        rmSync(join(dir, old), { force: true })
+      }
+      return { name, version: snapshot.version }
     },
   }
 }

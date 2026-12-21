@@ -325,6 +325,19 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
       return
     }
 
+    // 导入历史对话前的服务端备份：把当前同步快照另存一份，客户端不下载任何文件。
+    if (request.method === 'POST' && url.pathname === '/api/nodes/backup') {
+      try {
+        const saved = nodeStore.backup()
+        sendJson(response, 200, { ok: true, name: saved.name, version: saved.version })
+      } catch (error) {
+        sendJson(response, 500, {
+          error: `备份失败：${error instanceof Error ? error.message : String(error)}`,
+        })
+      }
+      return
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/health') {
       sendJson(response, 200, {
         configured: isConfigured(config),
