@@ -431,8 +431,13 @@ const useHistoryImport = () => {
           ? { key: 'historyImportNone' }
           : { key: count === 1 ? 'historyImportedOne' : 'historyImported', params: { count } }
       )
-    } catch {
-      setStatus({ key: 'historyImportFailed', error: true })
+    } catch (error) {
+      // 备份失败要单独说清楚：用户看到的不是文件格式问题，而是导入被取消了
+      setStatus(
+        error instanceof BackupError && error.key === 'historyBackupFailed'
+          ? { key: 'historyBackupFailed', error: true }
+          : { key: 'historyImportFailed', error: true }
+      )
     } finally {
       importing.current = false
       setBusy(false)

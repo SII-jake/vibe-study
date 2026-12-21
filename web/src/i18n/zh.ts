@@ -112,10 +112,11 @@ export const zh = {
   apiKeyVerificationFailed: '校验失败：{message}',
   historyImport: '导入历史对话',
   historyImportDescription:
-    '导入历史对话会把本地没有的对话与图片追加进来，已有的对话保持不变，支持 DeepSeek 导出的 ZIP 文件。',
+    '导入历史对话会把本地没有的对话与图片追加进来，已有的对话保持不变；导入前会先自动下载一份当前历史的备份 ZIP，支持 DeepSeek 导出的 ZIP 文件。',
   historyImportedOne: '已导入 1 个对话',
   historyImported: '已导入 {count} 个对话',
   historyImportNone: '没有新的对话可导入（已有的对话保持不变）',
+  historyBackupFailed: '导入前自动备份当前历史失败，已取消导入',
   historyImportFailed:
     '文件导入失败，可能是文件格式错误或使用了旧版的对话导出 ZIP 文件，请前往 DeepSeek 重新导出历史对话文件后再次导入。',
   historyExportFailed: '导出失败：{message}',
