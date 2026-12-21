@@ -46,6 +46,7 @@ export function createNodeStore({ filePath = DEFAULT_NODE_FILE } = {}) {
     filePath,
     getVersion: () => snapshot.version,
     getNodes: () => snapshot.nodes,
+    getNode: (id) => snapshot.nodes.find((node) => node.id === id) ?? null,
 
     /**
      * 基于 baseVersion 整棵替换节点数组。
@@ -97,3 +98,16 @@ export function isValidNodesPayload(nodes) {
       Array.isArray(node.messages),
   )
 }
+
+/**
+ * 会话摘要（列表同步用）：只含列表展示与合并需要的轻量字段，不含消息正文。
+ * 完整内容走按 id 的详情接口，避免每次拉取都传整库消息。
+ */
+export const toNodeSummary = (node) => ({
+  id: node.id,
+  title: typeof node.title === 'string' ? node.title : '',
+  createdAt: typeof node.createdAt === 'number' ? node.createdAt : 0,
+  updatedAt: typeof node.updatedAt === 'number' ? node.updatedAt : 0,
+  ...(Array.isArray(node.tags) && node.tags.length > 0 ? { tags: node.tags } : {}),
+  ...(Number.isInteger(node.taggedMessageCount) ? { taggedMessageCount: node.taggedMessageCount } : {}),
+})

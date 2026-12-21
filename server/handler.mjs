@@ -1,4 +1,4 @@
-import { createNodeStore, isValidNodesPayload } from './node-store.mjs'
+import { createNodeStore, isValidNodesPayload, toNodeSummary } from './node-store.mjs'
 import { apiNeedsAuth } from './auth.mjs'
 import { isConfigured } from './config.mjs'
 import { createTaskStore } from './task-store.mjs'
@@ -250,7 +250,8 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
     // 版本号是快照的唯一标识（每次 save 递增），因此可以直接做 ETag 依据。
     if (request.method === 'GET' && url.pathname === '/api/nodes') {
       const version = nodeStore.getVersion()
-      const body = JSON.stringify({ version, nodes: nodeStore.getNodes() })
+      // 只回摘要（轻量字段），会话详情按 id 单独拉取；版本号仍是整库快照标识，ETag/304 口径不变
+      const body = JSON.stringify({ version, summaries: nodeStore.getNodes().map(toNodeSummary) })
       // 内容编码是"所选表示"的一部分：gzip 与 identity 是两个字节流完全不同的
       // 表示（999,743 vs 2,244,092 字节），必须各有自己的实体标签（RFC 9110 §8.8.1）。
       // 2026-11-22 真机 Debug 窗口的 net::ERR_CONTENT_LENGTH_MISMATCH 就是这里：
@@ -365,6 +366,28 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
           error: `备份失败：${error instanceof Error ? error.message : String(error)}`,
         })
       }
+      return
+    }
+
+    // 会话详情：列表同步只回摘要，打开会话或发现远端更新时再按 id 拉完整内容。
+    if (request.method === 'GET' && url.pathname.startsWith('/api/nodes/')) {
+      const rawId = url.pathname.slice('/api/nodes/'.length)
+      let id = ''
+      try {
+        id = decodeURIComponent(rawId)
+      } catch {
+        id = ''
+      }
+      if (id === '' || id.includes('/')) {
+        sendJson(response, 404, { error: '未找到会话' })
+        return
+      }
+      const node = nodeStore.getNode(id)
+      if (!node) {
+        sendJson(response, 404, { error: '未找到会话' })
+        return
+      }
+      sendJson(response, 200, { version: nodeStore.getVersion(), node })
       return
     }
 

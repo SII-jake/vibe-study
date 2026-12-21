@@ -5,18 +5,16 @@
 // 新的 css/js 请求只能排在后面等，观感是"这个 css 一直卡死"。
 // 口径：同一时刻只允许一个拉取在飞；重复触发直接复用同一个 Promise。
 import { describe, expect, it, vi } from 'vitest'
-import { pullSessions, type SyncFetch } from '../web/src/services/chat/sync'
-import type { Session } from '../web/src/services/chat/types'
+import { pullSummaries, type SyncFetch } from '../web/src/services/chat/sync'
 
-const session = (id: string, updatedAt: number): Session => ({
+const summary = (id: string, updatedAt: number) => ({
   id,
   title: `话题${id}`,
   createdAt: 1,
   updatedAt,
-  messages: [{ id: 'm1', role: 'user', content: 'q', files: [], createdAt: 1 }],
 })
 
-describe('pullSessions 并发守卫', () => {
+describe('pullSummaries 并发守卫', () => {
   it('同时触发多次只发出一次请求，各调用方拿到同一份结果', async () => {
     let calls = 0
     let release: (() => void) | null = null
@@ -26,15 +24,13 @@ describe('pullSessions 并发守卫', () => {
     const fetchImpl: SyncFetch = vi.fn(async () => {
       calls += 1
       await gate
-      return new Response(JSON.stringify({ version: 7, nodes: [session('remote', 5)] }), { status: 200 })
+      return new Response(JSON.stringify({ version: 7, summaries: [summary('remote', 5)] }), { status: 200 })
     })
 
-    const args = { baseVersion: 0, localSessions: [session('local', 1)] as Session[] }
-    // 三个触发点几乎同时发生（标签页/窗口聚焦可能连发）
     const all = Promise.all([
-      pullSessions(args, fetchImpl),
-      pullSessions(args, fetchImpl),
-      pullSessions(args, fetchImpl),
+      pullSummaries({}, fetchImpl),
+      pullSummaries({}, fetchImpl),
+      pullSummaries({}, fetchImpl),
     ])
     await Promise.resolve()
     release?.()
@@ -43,7 +39,7 @@ describe('pullSessions 并发守卫', () => {
     expect(calls).toBe(1)
     for (const result of results) {
       expect(result?.version).toBe(7)
-      expect(result?.sessions.map((s) => s.id).sort()).toEqual(['local', 'remote'])
+      expect(result?.summaries.map((s) => s.id)).toEqual(['remote'])
     }
   })
 
@@ -51,12 +47,11 @@ describe('pullSessions 并发守卫', () => {
     let calls = 0
     const fetchImpl: SyncFetch = vi.fn(async () => {
       calls += 1
-      return new Response(JSON.stringify({ version: calls, nodes: [session('r', 1)] }), { status: 200 })
+      return new Response(JSON.stringify({ version: calls, summaries: [summary('r', 1)] }), { status: 200 })
     })
-    const args = { baseVersion: 0, localSessions: [] as Session[] }
 
-    await pullSessions(args, fetchImpl)
-    await pullSessions(args, fetchImpl)
+    await pullSummaries({}, fetchImpl)
+    await pullSummaries({}, fetchImpl)
     expect(calls).toBe(2)
   })
 
@@ -65,12 +60,11 @@ describe('pullSessions 并发守卫', () => {
     const fetchImpl: SyncFetch = vi.fn(async () => {
       calls += 1
       if (calls === 1) throw new TypeError('fetch failed')
-      return new Response(JSON.stringify({ version: 9, nodes: [] }), { status: 200 })
+      return new Response(JSON.stringify({ version: 9, summaries: [] }), { status: 200 })
     })
-    const args = { baseVersion: 0, localSessions: [] as Session[] }
 
-    expect(await pullSessions(args, fetchImpl)).toBeNull()
-    const second = await pullSessions(args, fetchImpl)
+    expect(await pullSummaries({}, fetchImpl)).toBeNull()
+    const second = await pullSummaries({}, fetchImpl)
     expect(calls).toBe(2)
     expect(second?.version).toBe(9)
   })

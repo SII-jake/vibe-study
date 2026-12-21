@@ -54,7 +54,7 @@ describe('GET /api/nodes 传输优化', () => {
       expect(response.headers.get('content-encoding')).toBe('gzip')
       // undici 会按 content-encoding 自动解压，读到的仍是原 JSON
       const body = await response.json()
-      expect(body.nodes).toHaveLength(400)
+      expect(body.summaries).toHaveLength(400)
       expect(body.version).toBe(1)
     } finally {
       await close()
@@ -69,7 +69,7 @@ describe('GET /api/nodes 传输优化', () => {
       expect(response.headers.get('content-encoding')).toBeNull()
       const length = Number(response.headers.get('content-length'))
       expect(length).toBeGreaterThan(1000)
-      expect(JSON.parse(await response.text()).nodes).toHaveLength(400)
+      expect(JSON.parse(await response.text()).summaries).toHaveLength(400)
     } finally {
       await close()
     }
@@ -106,7 +106,7 @@ describe('GET /api/nodes 传输优化', () => {
       expect(put.status).toBe(200)
       const again = await fetch(`${base}/api/nodes`, { headers: { 'If-None-Match': etag } })
       expect(again.status).toBe(200)
-      expect((await again.json()).nodes).toHaveLength(11)
+      expect((await again.json()).summaries).toHaveLength(11)
     } finally {
       await close()
     }

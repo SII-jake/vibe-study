@@ -12,10 +12,10 @@
  *    冲突时前进基准、并入远端、立即重推一次（自愈）。
  * 2) 删除只删本地，远端还在 → 下次启动又复活。用 deletedIds 集合做墓碑，
  *    合并与启动对齐都按它过滤；推送时存活列表已不含被删项，远端随之清理。
- * 3) 只在启动拉一次，另一端改了看不到 → pullSessions() 供运行期（切回标签页/
+ * 3) 只在启动拉一次，另一端改了看不到 → pullSummaries() 供运行期（切回标签页/
  *    窗口聚焦）增量拉取，本地较新的同名会话不被覆盖。
  */
-import type { Session } from './types.js'
+import type { Session, SessionSummary } from './types.js'
 
 /** 允许测试注入签名与 Node fetch 对齐的实现。 */
 export type SyncFetch = (input: string, init?: RequestInit) => Promise<Response>
@@ -29,11 +29,11 @@ let pendingTask: { sessions: Session[]; fetchImpl: SyncFetch } | null = null
 /**
  * 拉取并发守卫：同一时刻只允许一个整棵拉取在飞，重复触发复用同一个 Promise。
  * 2026-11-22 实测：整库快照 2.24 MB、公网约 180 KB/s，一次拉取要 10.9~12.3 秒；
- * 切回标签页与窗口聚焦都会调用 pullSessions，没有守卫时来回切几次就堆起多个
+ * 切回标签页与窗口聚焦都会调用 pullSummaries，没有守卫时来回切几次就堆起多个
  * 2.24 MB 传输，主线程被占满，新的 css/js 请求只能排在后面等——观感就是
  * "这个 css 一直卡死"。守卫不缓存结果：完成后清空，下次触发照常重新请求。
  */
-let pullInFlight: Promise<{ sessions: Session[]; version: number } | null> | null = null
+let pullInFlight: Promise<{ summaries: RemoteSummary[]; version: number } | null> | null = null
 
 /**
  * 本地已删除会话的墓碑集合：远端若还留着这些 id，合并时一律忽略，
@@ -103,6 +103,25 @@ const isSessionShape = (value: unknown): value is Session => {
     typeof s.title === 'string' &&
     typeof s.updatedAt === 'number' &&
     Array.isArray(s.messages)
+  )
+}
+
+/** 服务端列表同步返回的摘要：会话列表元数据 + 标签计数（无消息正文）。 */
+export type RemoteSummary = SessionSummary & { taggedMessageCount?: number }
+
+const isSummaryShape = (value: unknown): value is RemoteSummary => {
+  const s = value as Partial<RemoteSummary> | null
+  return (
+    typeof s === 'object' &&
+    s !== null &&
+    typeof s.id === 'string' &&
+    s.id !== '' &&
+    typeof s.title === 'string' &&
+    typeof s.createdAt === 'number' &&
+    typeof s.updatedAt === 'number' &&
+    (s.tags === undefined ||
+      (Array.isArray(s.tags) && s.tags.every((tag) => typeof tag === 'string'))) &&
+    (s.taggedMessageCount === undefined || Number.isInteger(s.taggedMessageCount))
   )
 }
 
@@ -211,43 +230,13 @@ export async function pushSessions(
 }
 
 /**
- * 启动时一次性对齐：拉远端，与本地合并（同 id 按 updatedAt 取新；本地独有保留独有）。
- * 返回可采纳的会话列表与新基准；网络失败返回 null。
+ * 列表同步：拉服务端会话摘要（轻量字段，不含消息正文）。
+ * 同一时刻只允许一个拉取在飞，重复触发复用同一个 Promise（切回标签页/聚焦会连发）。
  */
-export async function syncOnce(
-  {
-    localSessions,
-    deletedIds: deletedIdsOverride = deletedIds,
-  }: { baseVersion: number; localSessions: Session[]; deletedIds?: ReadonlySet<string> },
-  fetchImpl: SyncFetch,
-): Promise<{ sessions: Session[]; version: number } | null> {
-  let response: Response
-  try {
-    response = await fetchImpl('/api/nodes')
-  } catch {
-    return null
-  }
-  if (!response.ok) return null
-  const body = (await response.json().catch(() => null)) as { version?: number; nodes?: unknown[] } | null
-  if (!body || typeof body.version !== 'number') return null
-  const remote = nodesToSessions(body.nodes ?? [])
-  const merged = mergeSessions(localSessions, remote, deletedIdsOverride)
-  baseVersion = body.version
-  return { sessions: merged, version: body.version }
-}
-
-/**
- * 运行期增量拉取（切回标签页 / 窗口聚焦）：拉远端并与本地合并返回，
- * 不写库——调用方按返回结果决定写哪些会话。网络失败返回 null。
- */
-export async function pullSessions(
-  {
-    localSessions,
-    deletedIds: deletedIdsOverride = deletedIds,
-  }: { localSessions: Session[]; deletedIds?: ReadonlySet<string> },
-  fetchImpl: SyncFetch,
-): Promise<{ sessions: Session[]; version: number } | null> {
-  // 已有拉取在飞：直接复用，不再发起第二个 2.24 MB 下载（切页/聚焦会连发）。
+export async function pullSummaries(
+  { deletedIds: deletedIdsOverride = deletedIds }: { deletedIds?: ReadonlySet<string> } = {},
+  fetchImpl: SyncFetch = fetch,
+): Promise<{ summaries: RemoteSummary[]; version: number } | null> {
   if (pullInFlight) return pullInFlight
   pullInFlight = (async () => {
     let response: Response
@@ -258,13 +247,14 @@ export async function pullSessions(
     }
     if (!response.ok) return null
     const body = (await response.json().catch(() => null)) as
-      | { version?: number; nodes?: unknown[] }
+      | { version?: number; summaries?: unknown[] }
       | null
     if (!body || typeof body.version !== 'number') return null
-    const remote = nodesToSessions(body.nodes ?? [])
-    const merged = mergeSessions(localSessions, remote, deletedIdsOverride)
+    const summaries = (Array.isArray(body.summaries) ? body.summaries : [])
+      .filter(isSummaryShape)
+      .filter((summary) => !deletedIdsOverride.has(summary.id))
     baseVersion = body.version
-    return { sessions: merged, version: body.version }
+    return { summaries, version: body.version }
   })()
   try {
     return await pullInFlight
@@ -274,10 +264,20 @@ export async function pullSessions(
   }
 }
 
-const sameTagList = (a?: string[], b?: string[]) => {
-  if (a === b) return true
-  if (!a || !b || a.length !== b.length) return false
-  return a.every((tag, index) => tag === b[index])
+/** 会话详情：按 id 拉单个会话完整内容（摘要显示远端更新或本地缺失时调用）。 */
+export async function fetchSessionDetail(
+  id: string,
+  fetchImpl: SyncFetch = fetch,
+): Promise<Session | null> {
+  let response: Response
+  try {
+    response = await fetchImpl(`/api/nodes/${encodeURIComponent(id)}`)
+  } catch {
+    return null
+  }
+  if (!response.ok) return null
+  const body = (await response.json().catch(() => null)) as { node?: unknown } | null
+  return isSessionShape(body?.node) ? body.node : null
 }
 
 /**
@@ -311,18 +311,6 @@ export function mergeSessions(
   }
   for (const id of deletedIds) merged.delete(id)
   return [...merged.values()]
-}
-
-/**
- * 远端合并结果相对本地是否有变化（updatedAt / 标题 / 标签等轻量字段）：
- * 决定是否把远端会话写回本地库；标签变化时 updatedAt 不变，不能只看 updatedAt。
- */
-export const remoteSessionDiffers = (local: Session | undefined, remote: Session): boolean => {
-  if (!local) return true
-  if (local.updatedAt !== remote.updatedAt) return true
-  if (local.title !== remote.title) return true
-  if ((local.taggedMessageCount ?? 0) !== (remote.taggedMessageCount ?? 0)) return true
-  return !sameTagList(local.tags, remote.tags)
 }
 
 /** 执行一次推送（含 409 自愈重推）；返回是否最终成功。 */

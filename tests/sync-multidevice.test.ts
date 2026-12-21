@@ -8,7 +8,7 @@ import {
   nodesToSessions,
   pushSessions,
   schedulePush,
-  syncOnce,
+  pullSummaries,
   flushPush,
   type SyncFetch,
 } from '../web/src/services/chat/sync'
@@ -62,37 +62,24 @@ describe('删除会传播：本地删除的会话不能靠远端复活', () => {
   })
 })
 
-describe('运行期增量拉取：切回标签页能看到另一端的改动', () => {
-  it('pullSessions 拉远端；本地较新的同名会话不被覆盖', async () => {
-    const { pullSessions } = await import('../web/src/services/chat/sync')
+describe('运行期增量拉取：摘要列表 + 按需详情', () => {
+  it('pullSummaries 拉远端摘要（不含消息正文），被删会话不并入', async () => {
     const fetchImpl: SyncFetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
           version: 9,
-          nodes: [session('same', 100), session('only-remote', 90)],
+          summaries: [
+            { id: 'same', title: '话题same', createdAt: 1, updatedAt: 100 },
+            { id: 'only-remote', title: '话题only-remote', createdAt: 1, updatedAt: 90 },
+            { id: 'gone', title: '已删', createdAt: 1, updatedAt: 50 },
+          ],
         }),
         { status: 200 },
       ),
     )
-    const local = [session('same', 200)]
-    const result = await pullSessions({ localSessions: local }, fetchImpl)
-    // pullSessions 直接返回合并后的会话列表（调用方不必再解一层 nodes）
-    expect(result?.sessions.find((s) => s.id === 'same')?.updatedAt).toBe(200)
-    expect(result?.sessions.some((s) => s.id === 'only-remote')).toBe(true)
+    const result = await pullSummaries({ deletedIds: new Set(['gone']) }, fetchImpl)
     expect(result?.version).toBe(9)
-  })
-})
-
-describe('syncOnce 与删除集合协同', () => {
-  it('启动对齐时带删除集合，被删会话不会因远端还在而回归', async () => {
-    const fetchImpl: SyncFetch = vi.fn(async () =>
-      new Response(JSON.stringify({ version: 3, nodes: [session('gone', 5)] }), { status: 200 }),
-    )
-    const result = await syncOnce(
-      { baseVersion: 0, localSessions: [], deletedIds: new Set(['gone']) },
-      fetchImpl,
-    )
-    expect(result?.sessions.map((s) => s.id)).toEqual([])
+    expect(result?.summaries.map((s) => s.id)).toEqual(['same', 'only-remote'])
   })
 })
 

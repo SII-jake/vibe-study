@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '../web/src/services/chat/types.js'
 import { buildTagTree, findTagNode, sessionMatchesTag } from '../web/src/services/chat/tags.js'
-import { mergeSessions, remoteSessionDiffers } from '../web/src/services/chat/sync.js'
+import { mergeSessions } from '../web/src/services/chat/sync.js'
 
 const summary = (id: string, tags?: string[]) => ({
   id,
@@ -77,12 +77,4 @@ describe('同步合并保留标签', () => {
     expect(merged[0]?.tags).toEqual(['新标签'])
   })
 
-  it('remoteSessionDiffers 能识别标签/标题/updatedAt 差异', () => {
-    const local = session('s1', 10, { tags: ['学习'] })
-    expect(remoteSessionDiffers(undefined, local)).toBe(true)
-    expect(remoteSessionDiffers(local, { ...local })).toBe(false)
-    expect(remoteSessionDiffers(local, { ...local, tags: ['学习', '数学'] })).toBe(true)
-    expect(remoteSessionDiffers(local, { ...local, title: '改了名' })).toBe(true)
-    expect(remoteSessionDiffers(local, { ...local, updatedAt: 11 })).toBe(true)
-  })
 })

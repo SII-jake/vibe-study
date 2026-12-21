@@ -9,16 +9,14 @@ import { appendBranch, getVisibleMessages, normalizeSession, selectMessagePath, 
 import { laneAncestors, rootedConversation } from './rootedConversation.js'
 import * as db from './db.js'
 import {
+  fetchSessionDetail,
   getDeletedSessionIds,
-  getSyncBaseVersion,
   markSessionDeleted,
-  mergeSessions,
-  pullSessions,
-  remoteSessionDiffers,
+  pullSummaries,
   schedulePush,
   setSyncFailureListener,
-  syncOnce,
   unmarkSessionDeleted,
+  type RemoteSummary,
 } from './sync.js'
 import {
   clearAllDrafts,
@@ -162,7 +160,8 @@ const sameSummary = (a: SessionSummary, b: SessionSummary) =>
   a.title === b.title &&
   a.createdAt === b.createdAt &&
   a.updatedAt === b.updatedAt &&
-  sameTagList(a.tags, b.tags)
+  sameTagList(a.tags, b.tags) &&
+  (a.taggedMessageCount ?? 0) === (b.taggedMessageCount ?? 0)
 
 const sessionAccess = new Map<string, number>()
 const unsavedSessions = new Set<string>()
@@ -294,40 +293,104 @@ export const retrySaveSessions = () => {
   }
 }
 
+type SummaryPatch = {
+  id: string
+  title: string
+  tags?: string[]
+  taggedMessageCount?: number
+}
+
 /**
- * 从服务端拉一次最新会话并与本地合并（启动对齐 / 切回标签页 / 自动打标签完成后共用）。
- * 与启动对齐同口径——内容按 updatedAt 取新，标签等轻量字段变化也会写回；删除墓碑优先。
+ * 从服务端同步一次：先拉摘要列表（轻量，不含消息正文），再按需拉详情。
+ * - 本地缺失或远端 updatedAt 更新：GET /api/nodes/<id> 拉完整会话写回；
+ * - 仅标题/标签等摘要字段变化（如服务端打标签）：本地读该会话改字段写回，不拉详情。
+ * 返回远端摘要列表；未就绪或拉取失败返回 null。
+ */
+const pullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
+  if (!get().ready || get().importingHistory) return null
+  const epoch = historyEpoch
+  const localSummaries = await db.loadSessionSummaries()
+  const deleted = getDeletedSessionIds()
+  const pulled = await pullSummaries({ deletedIds: deleted }, fetch)
+  if (!pulled || epoch !== historyEpoch) return null
+  const localById = new Map(localSummaries.map((summary) => [summary.id, summary]))
+  const toFetch: string[] = []
+  const patches: SummaryPatch[] = []
+  for (const remote of pulled.summaries) {
+    if (deleted.has(remote.id)) continue
+    const local = localById.get(remote.id)
+    if (!local || remote.updatedAt > local.updatedAt) {
+      toFetch.push(remote.id)
+      continue
+    }
+    // 摘要级字段：同刻远端优先（与原 mergeSession 一致）；本地更新时保留本地已有标签
+    const title = remote.updatedAt === local.updatedAt ? remote.title : local.title
+    const adoptTags = remote.updatedAt >= local.updatedAt || !(local.tags && local.tags.length > 0)
+    const tags = adoptTags && remote.tags ? remote.tags : local.tags
+    const taggedMessageCount =
+      adoptTags && remote.taggedMessageCount !== undefined
+        ? remote.taggedMessageCount
+        : local.taggedMessageCount
+    const changed =
+      title !== local.title ||
+      !sameTagList(tags, local.tags) ||
+      (taggedMessageCount ?? 0) !== (local.taggedMessageCount ?? 0)
+    if (!changed) continue
+    patches.push({
+      id: remote.id,
+      title,
+      ...(tags !== undefined ? { tags } : {}),
+      ...(taggedMessageCount !== undefined ? { taggedMessageCount } : {}),
+    })
+  }
+  for (const id of toFetch) {
+    const detail = await fetchSessionDetail(id, fetch)
+    if (epoch !== historyEpoch) return null
+    if (detail) await db.saveSession(detail)
+  }
+  for (const patch of patches) {
+    if (epoch !== historyEpoch) return null
+    const session = await db.loadSession(patch.id)
+    if (!session) continue
+    await db.saveSession({
+      ...session,
+      title: patch.title,
+      ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+      ...(patch.taggedMessageCount !== undefined
+        ? { taggedMessageCount: patch.taggedMessageCount }
+        : {}),
+    })
+  }
+  if (epoch !== historyEpoch) return null
+  if (toFetch.length > 0 || patches.length > 0) {
+    const summaries = await db.loadSessionSummaries()
+    set((state) => {
+      const sessionCache = { ...state.sessionCache }
+      for (const patch of patches) {
+        const cached = sessionCache[patch.id]
+        if (!cached) continue
+        // 只并入摘要级字段，保留内存里可能更新的消息（如正在流式生成）
+        sessionCache[patch.id] = {
+          ...cached,
+          title: patch.title,
+          ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+          ...(patch.taggedMessageCount !== undefined
+            ? { taggedMessageCount: patch.taggedMessageCount }
+            : {}),
+        }
+      }
+      return { sessions: sortSessions(summaries), sessionCache }
+    })
+  }
+  return pulled.summaries
+}
+
+/**
+ * 从服务端同步一次（启动对齐 / 切回标签页 / 自动打标签完成后共用）：
+ * 只拉摘要，详情按需拉取，删除墓碑优先。
  */
 export const pullFromServer = async (): Promise<void> => {
-  if (!get().ready || get().importingHistory) return
-  const epoch = historyEpoch
-  const localSessions = await db.loadAllSessions()
-  const pulled = await pullSessions({ localSessions, deletedIds: getDeletedSessionIds() }, fetch)
-  if (!pulled || epoch !== historyEpoch) return
-  const localById = new Map(localSessions.map((s) => [s.id, s]))
-  const incoming = pulled.sessions.filter((s) => remoteSessionDiffers(localById.get(s.id), s))
-  if (incoming.length === 0) return
-  for (const session of incoming) {
-    await db.saveSession(session)
-  }
-  if (epoch !== historyEpoch) return
-  const summaries = await db.loadSessionSummaries()
-  set((state) => {
-    const sessionCache = { ...state.sessionCache }
-    for (const session of incoming) {
-      const cached = sessionCache[session.id]
-      if (!cached || !remoteSessionDiffers(cached, session)) continue
-      // 只并入标签等轻量字段，保留内存里可能更新的消息（如正在流式生成）
-      sessionCache[session.id] = {
-        ...cached,
-        ...(session.tags ? { tags: session.tags } : {}),
-        ...(session.taggedMessageCount !== undefined
-          ? { taggedMessageCount: session.taggedMessageCount }
-          : {}),
-      }
-    }
-    return { sessions: sortSessions(summaries), sessionCache }
-  })
+  await pullSummariesAndDetails()
 }
 
 /** 离开前先合并尚未绘制的增量；隐藏期间浏览器可能暂停动画帧。 */
@@ -584,33 +647,23 @@ export const initChat = (): Promise<void> => {
       if (epoch === historyEpoch) {
         set({ ready: true, sessions: sortSessions(summaries) })
       }
-      // 多端同步（接入即对齐，不阻塞 ready）：拉服务端会话与本地做 updatedAt 合并，
-      // 远端有而本地没有/更新的会话写回 IndexedDB 并刷新侧边栏；失败静默——本地仍是事实源。
+      // 多端同步（接入即对齐，不阻塞 ready）：先拉摘要列表并只按需拉取有变化的会话详情；
+      // 本地独有或本地更新的会话再推上去，完成首次双向对齐；失败静默——本地仍是事实源。
       if (epoch === historyEpoch) {
         void (async () => {
-          const localSessions = await db.loadAllSessions()
-          const aligned = await syncOnce(
-            {
-              baseVersion: getSyncBaseVersion(),
-              localSessions,
-              deletedIds: getDeletedSessionIds(),
-            },
-            fetch,
-          )
-          if (!aligned || epoch !== historyEpoch) return
-          const localById = new Map(localSessions.map((s) => [s.id, s]))
-          const incoming = aligned.sessions.filter((s) => remoteSessionDiffers(localById.get(s.id), s))
-          for (const session of incoming) {
-            await db.saveSession(session)
-          }
-          if (incoming.length > 0 && epoch === historyEpoch) {
-            const summaries = await db.loadSessionSummaries()
-            set({ sessions: sortSessions(summaries) })
-          }
-          // 合并结果中的本地独有部分（别的端还没见过的）也推上去，完成首次双向对齐
-          const merged = mergeSessions(localSessions, aligned.sessions, getDeletedSessionIds())
-          if (merged.some((s) => (aligned.sessions.find((r) => r.id === s.id)?.updatedAt ?? -1) < s.updatedAt)) {
-            schedulePush(merged, fetch, 0)
+          const remote = await pullSummariesAndDetails()
+          if (!remote || epoch !== historyEpoch) return
+          const remoteById = new Map(remote.map((summary) => [summary.id, summary]))
+          const deleted = getDeletedSessionIds()
+          const localSummaries = await db.loadSessionSummaries()
+          const needsPush = localSummaries.some((summary) => {
+            if (deleted.has(summary.id)) return false
+            const r = remoteById.get(summary.id)
+            return !r || r.updatedAt < summary.updatedAt
+          })
+          if (needsPush) {
+            const sessions = await db.loadAllSessions()
+            if (sessions.length > 0) schedulePush(sessions, fetch, 0)
           }
         })()
       }

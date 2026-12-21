@@ -93,7 +93,7 @@ describe('/api/nodes', () => {
       const initial = await fetch(`${running.base}/api/nodes`)
       expect(initial.status).toBe(200)
       expect(initial.headers.get('X-Nodes-Version')).toBe('0')
-      expect(await initial.json()).toEqual({ version: 0, nodes: [] })
+      expect(await initial.json()).toEqual({ version: 0, summaries: [] })
 
       const put = await fetch(`${running.base}/api/nodes`, {
         method: 'PUT',
@@ -139,6 +139,45 @@ describe('/api/nodes', () => {
       expect((await bad({ baseVersion: 'x', nodes: [] })).status).toBe(400)
       expect((await bad({ nodes: [] })).status).toBe(400)
       expect(store.getVersion()).toBe(0)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('GET /api/nodes 只回摘要（无消息正文）；GET /api/nodes/<id> 回单个会话详情', async () => {
+    const { createHandler } = await import('../server/handler.mjs')
+    const store = createNodeStore({ filePath: join(dir, 'nodes.json') })
+    const node = { ...NODE_A, title: '会话A', updatedAt: 10, tags: ['学习/数学'], taggedMessageCount: 2 }
+    store.save([node], 0)
+    const handler = createHandler(
+      { baseUrl: '', apiKey: '', model: '', models: [], serperKey: '', jinaKey: '' },
+      fetch,
+      { nodeStore: store },
+    )
+    const running = await serve(handler)
+    try {
+      const list = await fetch(`${running.base}/api/nodes`)
+      const listBody = await list.json()
+      expect(listBody.version).toBe(1)
+      expect(listBody.summaries).toEqual([
+        {
+          id: node.id,
+          title: '会话A',
+          createdAt: node.createdAt,
+          updatedAt: 10,
+          tags: ['学习/数学'],
+          taggedMessageCount: 2,
+        },
+      ])
+      expect(listBody.summaries[0].messages).toBeUndefined()
+
+      const detail = await fetch(`${running.base}/api/nodes/${encodeURIComponent(node.id)}`)
+      expect(detail.status).toBe(200)
+      const detailBody = await detail.json()
+      expect(detailBody.node).toEqual(node)
+
+      const missing = await fetch(`${running.base}/api/nodes/no-such-id`)
+      expect(missing.status).toBe(404)
     } finally {
       await running.close()
     }

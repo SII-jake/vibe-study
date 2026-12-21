@@ -1,6 +1,6 @@
 // 会话多端同步：demo Session[] 与 /api/nodes 通用 JSON 数组的双向映射 + 乐观锁推送
 import { describe, expect, it, vi } from 'vitest'
-import { sessionsToNodes, nodesToSessions, pushSessions, syncOnce, type SyncFetch } from '../web/src/services/chat/sync'
+import { sessionsToNodes, nodesToSessions, pushSessions, pullSummaries, fetchSessionDetail, type SyncFetch } from '../web/src/services/chat/sync'
 import type { Session } from '../web/src/services/chat/types'
 
 const session = (id: string, updatedAt: number): Session => ({
@@ -58,27 +58,66 @@ describe('pushSessions（乐观锁推送）', () => {
   })
 })
 
-describe('syncOnce（启动时对接）', () => {
-  it('远端版本更高时采纳远端会话', async () => {
-    const remote = [session('r1', 100)]
+const summary = (id: string, updatedAt: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  title: `话题${id}`,
+  createdAt: 1,
+  updatedAt,
+  ...extra,
+})
+
+describe('pullSummaries（摘要列表拉取）', () => {
+  it('拉摘要列表与版本号，过滤坏形状与被删会话', async () => {
     const fetchImpl: SyncFetch = vi.fn(async () =>
-      new Response(JSON.stringify({ version: 5, nodes: sessionsToNodes(remote) }), { status: 200 }),
+      new Response(
+        JSON.stringify({
+          version: 5,
+          summaries: [
+            summary('a', 10, { tags: ['学习'], taggedMessageCount: 2 }),
+            summary('gone', 20),
+            { foo: 'bar' },
+            null,
+          ],
+        }),
+        { status: 200 },
+      ),
     )
-    const result = await syncOnce({ baseVersion: 0, localSessions: [session('local', 1)] }, fetchImpl)
-    // 多端共存：远端会话并入本地列表；本地独有会话不被远端缺失抹掉（删除语义先不引入）
-    expect(result?.sessions.map((s) => s.id).sort()).toEqual(['local', 'r1'])
+    const result = await pullSummaries({ deletedIds: new Set(['gone']) }, fetchImpl)
     expect(result?.version).toBe(5)
+    expect(result?.summaries.map((s) => s.id)).toEqual(['a'])
+    expect(result?.summaries[0]?.tags).toEqual(['学习'])
+    expect(result?.summaries[0]?.taggedMessageCount).toBe(2)
+    expect((result?.summaries[0] as unknown as { messages?: unknown }).messages).toBeUndefined()
   })
 
-  it('本地与远端重叠时按 updatedAt 合并取新', async () => {
-    const local = [session('same', 50)]
-    const remote = [session('same', 80), session('r-only', 90)]
-    const fetchImpl: SyncFetch = vi.fn(async () =>
-      new Response(JSON.stringify({ version: 5, nodes: sessionsToNodes(remote) }), { status: 200 }),
-    )
-    const result = await syncOnce({ baseVersion: 0, localSessions: local }, fetchImpl)
-    // 远端 updatedAt 更新 → 采纳远端版本；本地没有的会话也进来
-    expect(result?.sessions.find((s) => s.id === 'same')?.updatedAt).toBe(80)
-    expect(result?.sessions.some((s) => s.id === 'r-only')).toBe(true)
+  it('请求失败或响应不合法返回 null', async () => {
+    const failing: SyncFetch = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    })
+    expect(await pullSummaries({}, failing)).toBeNull()
+    const bad: SyncFetch = vi.fn(async () => new Response('not-json', { status: 200 }))
+    expect(await pullSummaries({}, bad)).toBeNull()
+  })
+})
+
+describe('fetchSessionDetail（按 id 拉会话详情）', () => {
+  it('请求 /api/nodes/<id> 并返回完整会话', async () => {
+    const full = session('s1', 10)
+    const fetchImpl: SyncFetch = vi.fn(async (url) => {
+      expect(url).toBe('/api/nodes/s1')
+      return new Response(JSON.stringify({ version: 5, node: full }), { status: 200 })
+    })
+    expect(await fetchSessionDetail('s1', fetchImpl)).toEqual(full)
+  })
+
+  it('404 / 网络错误 / 坏形状都返回 null', async () => {
+    const notFound: SyncFetch = vi.fn(async () => new Response('{}', { status: 404 }))
+    expect(await fetchSessionDetail('x', notFound)).toBeNull()
+    const failing: SyncFetch = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    })
+    expect(await fetchSessionDetail('x', failing)).toBeNull()
+    const badShape: SyncFetch = vi.fn(async () => new Response(JSON.stringify({ node: { id: 'x' } }), { status: 200 }))
+    expect(await fetchSessionDetail('x', badShape)).toBeNull()
   })
 })
