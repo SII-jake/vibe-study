@@ -29,8 +29,6 @@ declare const styles: {
   readonly "confirm": string;
   readonly "cellButton": string;
   readonly "mobileConfirm": string;
-  readonly "importConfirm": string;
-  readonly "importConfirmText": string;
   readonly "deleteConfirm": string;
   readonly "deleteActions": string;
 };

@@ -25,7 +25,7 @@ interface ChatDB extends DBSchema {
   files: { key: string; value: StoredFile }
   /**
    * 历史导入的暂存：导入过程中会话与原件只写入这两个存储，`sessions` / `files` 保持不变；
-   * 全部校验通过后在一个事务中替换正式数据并清空暂存，失败时只清空暂存。
+   * 全部校验通过后在一个事务中并入正式数据并清空暂存，失败时只清空暂存。
    */
   sessionsStaging: { key: string; value: Session }
   filesStaging: { key: string; value: StoredFile }
@@ -212,8 +212,9 @@ export const updateStagingFileTypes = async (types: ReadonlyMap<string, string>)
 }
 
 /**
- * 导入完成后用暂存替换正式数据：同一事务中替换会话、摘要和原件，并清空暂存。
- * 逐条游标复制，同一时间只读取一条记录；事务失败时整体回滚，正式数据不变。
+ * 用暂存替换正式数据（清空全部历史时写空暂存即清空）：同一事务中替换会话、摘要和原件，
+ * 并清空暂存。逐条游标复制，同一时间只读取一条记录；事务失败时整体回滚，正式数据不变。
+ * 历史导入走增量合并（见 mergeStaging），不再调用这个函数。
  */
 export const commitStaging = async (): Promise<SessionSummary[]> => {
   const summaries: SessionSummary[] = []
@@ -249,6 +250,52 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
   }
   await Promise.all([move('sessionsStaging', 'sessions'), move('filesStaging', 'files'), tx.done])
   // 直接返回本次提交的列表，调用方无需在替换成功后再发起可能失败的读取。
+  return summaries
+}
+
+/**
+ * 增量导入：把暂存里本地没有的会话与原件并入正式数据，已有的保持不动。
+ * 同一事务中完成并清空暂存；返回本次新增会话的摘要（调用方据此刷新列表）。
+ */
+export const mergeStaging = async (): Promise<SessionSummary[]> => {
+  const summaries: SessionSummary[] = []
+  const tx = (await getDB()).transaction(
+    ['sessions', 'sessionSummaries', 'files', 'sessionsStaging', 'filesStaging'],
+    'readwrite'
+  )
+  try {
+    const sessions = tx.objectStore('sessions')
+    const summaryStore = tx.objectStore('sessionSummaries')
+    for (
+      let cursor = await tx.objectStore('sessionsStaging').openCursor();
+      cursor;
+      cursor = await cursor.continue()
+    ) {
+      const session = cursor.value
+      // 本地已有的会话一律不动：导入只做增量，不覆盖
+      if (await sessions.getKey(session.id)) continue
+      await sessions.put(session)
+      const summary = storedSummary(session)
+      await summaryStore.put(summary)
+      summaries.push(toSessionSummary(summary))
+    }
+    const files = tx.objectStore('files')
+    for (
+      let cursor = await tx.objectStore('filesStaging').openCursor();
+      cursor;
+      cursor = await cursor.continue()
+    ) {
+      const file = cursor.value
+      if (await files.getKey(file.id)) continue
+      await files.put(file)
+    }
+    await tx.objectStore('sessionsStaging').clear()
+    await tx.objectStore('filesStaging').clear()
+  } catch (error) {
+    abortTransaction(tx)
+    throw error
+  }
+  await tx.done
   return summaries
 }
 

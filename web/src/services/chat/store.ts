@@ -17,6 +17,7 @@ import {
   schedulePush,
   setSyncFailureListener,
   syncOnce,
+  unmarkSessionDeleted,
 } from './sync.js'
 import {
   clearAllDrafts,
@@ -673,8 +674,9 @@ const waitForIdle = (sessionId?: string) =>
   })
 
 /**
- * 替换历史对话：先写入暂存，成功后原子替换旧记录；写入为空即删除全部会话与附件。
- * 期间停止生成并禁止修改会话；失败时清除暂存，保留原有记录。
+ * 替换历史对话（清空全部历史用）：先写入暂存，成功后原子替换旧记录；写入为空即删除
+ * 全部会话与附件。期间停止生成并禁止修改会话；失败时清除暂存，保留原有记录。
+ * 历史导入用 mergeHistory（增量），不走这里。
  */
 export const replaceHistory = async (write: () => Promise<void>): Promise<number> => {
   if (get().importingHistory) {
@@ -724,6 +726,52 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     } else if (!ready) {
       void initChat()
     }
+  }
+}
+
+/**
+ * 增量导入历史对话：只把本地没有的会话与原件补进来。
+ *
+ * 与 replaceHistory（清空全部历史用）不同：不中止生成、不清草稿、不动当前会话与
+ * 已有记录；导入失败只清暂存，原有记录不变。导入期间仍置 importingHistory 锁住
+ * 新建/切换/改名等修改类操作。
+ */
+export const mergeHistory = async (write: () => Promise<void>): Promise<number> => {
+  if (get().importingHistory) {
+    throw new Error('History import is already in progress')
+  }
+  set({ importingHistory: true })
+  try {
+    // 已开始的单条删除先同步到内存，避免合并时与删除交错
+    await Promise.all(deletionTasks)
+    await db.clearStaging()
+    let added: SessionSummary[]
+    try {
+      await write()
+      added = await db.mergeStaging()
+    } catch (error) {
+      await db.clearStaging().catch(db.reportStorageError('clear unfinished history import'))
+      throw error
+    }
+    if (added.length > 0) {
+      const ids = added.map((session) => session.id)
+      // 重新导入的会话若曾在墓碑里，要先移出墓碑，否则合并与推送会把它再过滤掉
+      unmarkSessionDeleted(ids)
+      set((state) => ({
+        sessions: sortSessions([
+          ...state.sessions.filter((summary) => !ids.includes(summary.id)),
+          ...added,
+        ]),
+      }))
+      // 推给服务端：多端都能看到新导入的会话
+      void db.loadAllSessions().then((sessions) => {
+        if (sessions.length > 0) schedulePush(sessions, fetch)
+      })
+    }
+    return added.length
+  } finally {
+    set({ importingHistory: false })
+    retrySaveSessions()
   }
 }
 

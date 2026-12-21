@@ -79,6 +79,18 @@ export const clearDeletedSessions = () => {
   persistDeletedIds(deletedIds)
 }
 
+/**
+ * 增量导入补回来的会话：从墓碑里移除这些 id。
+ * 不删的话，合并与推送会把它们当「已删除」再过滤掉——本地看得到、别的设备永远看不到。
+ */
+export const unmarkSessionDeleted = (ids: Iterable<string>) => {
+  let changed = false
+  for (const id of ids) {
+    if (deletedIds.delete(id)) changed = true
+  }
+  if (changed) persistDeletedIds(deletedIds)
+}
+
 /** 当前墓碑快照（只读副本，供合并调用方传入）。 */
 export const getDeletedSessionIds = (): ReadonlySet<string> => deletedIds
 

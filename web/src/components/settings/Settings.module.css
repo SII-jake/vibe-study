@@ -407,15 +407,6 @@
   }
 }
 
-.importConfirm {
-  padding-top: 26px;
-  padding-bottom: 24px;
-}
-
-.importConfirmText {
-  color: var(--dsw-alias-label-primary);
-}
-
 .deleteConfirm {
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
