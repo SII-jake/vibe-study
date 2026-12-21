@@ -78,3 +78,27 @@ describe('同步合并保留标签', () => {
   })
 
 })
+
+describe('手动标签规整与已有标签展开', () => {
+  it('规整斜杠层级、去井号/空白、去重、限 3 级与长度', async () => {
+    const { normalizeManualTags } = await import('../web/src/services/chat/tags.js')
+    expect(normalizeManualTags([' # 编程 ／ 前端 ', '编程/前端', 'a/b/c/d', '   ', '学习'])).toEqual([
+      '编程/前端',
+      'a/b/c',
+      '学习',
+    ])
+    expect(normalizeManualTags([])).toEqual([])
+  })
+
+  it('flattenTagPaths 按树顺序展开全部路径（含中间节点）', async () => {
+    const { flattenTagPaths } = await import('../web/src/services/chat/tags.js')
+    const tree = buildTagTree([summary('s1', ['编程/前端/React']), summary('s2', ['学习/数学'])])
+    expect(flattenTagPaths(tree).sort()).toEqual([
+      '学习',
+      '学习/数学',
+      '编程',
+      '编程/前端',
+      '编程/前端/React',
+    ])
+  })
+})

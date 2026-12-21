@@ -20,6 +20,7 @@ import { showToast } from '../base/toastState.js'
 import { requestMessageReveal } from '../session/messageRevealState.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
+import { TagEditorDialog } from './TagEditorDialog.js'
 import { SiderShell } from './SiderShell.js'
 import styles from './Sider.module.css'
 
@@ -56,6 +57,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const [now, setNow] = useState(Date.now)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
+  const [editingTags, setEditingTags] = useState<SessionSummary | null>(null)
   // 聊天搜索（用户 2026-12-21）：标题 + 正文；输入防抖 150ms，结果只在侧栏内展示。
   // 默认收起成顶栏搜索图标，点开才显示输入框（用户 2026-12-21）。
   const [searchOpen, setSearchOpen] = useState(false)
@@ -290,6 +292,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
                   session={session}
                   active={session.id === activeId}
                   onDelete={() => setDeleting(session)}
+                  onEditTags={() => setEditingTags(session)}
                 />
               ))}
             </div>
@@ -368,6 +371,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         >
           {t('deleteSessionWithFilesDescription')}
         </Modal>
+      ) : null}
+      {editingTags ? (
+        <TagEditorDialog session={editingTags} onClose={() => setEditingTags(null)} />
       ) : null}
     </>
   )

@@ -7,6 +7,7 @@ import { cancelUpload, describeUploadError, uploadAttachment, useUploads } from 
 import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectMessagePath, selectVersion } from './branches.js'
 import { laneAncestors, rootedConversation } from './rootedConversation.js'
+import { normalizeManualTags } from './tags.js'
 import * as db from './db.js'
 import {
   fetchSessionDetail,
@@ -889,6 +890,42 @@ export const renameSession = (id: string, title: string) => {
     }))
     void db.renameSession(id, title).catch(db.reportStorageError('rename session'))
   }
+}
+
+/**
+ * 手动修正会话标签（用户 2026-12-21）：写入 tags 并把 taggedMessageCount 记为当前消息数
+ * （避免夜间自动打标签马上把人工修正覆盖掉），落盘并同步服务端。
+ */
+export const setSessionTags = async (sessionId: string, tags: string[]): Promise<boolean> => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) return false
+  const epoch = historyEpoch
+  const nextTags = normalizeManualTags(tags)
+  const apply = (session: Session): Session => ({
+    ...session,
+    tags: nextTags,
+    taggedMessageCount: session.messages.length,
+  })
+  const cached = getSession(sessionId)
+  if (cached) {
+    updateSession(sessionId, apply)
+    persist(sessionId)
+    return true
+  }
+  const stored = await db.loadSession(sessionId)
+  if (!stored || epoch !== historyEpoch || deletingSessions.has(sessionId)) return false
+  const next = apply(stored)
+  await db.saveSession(next)
+  if (epoch !== historyEpoch) return false
+  set((state) => ({
+    sessions: sortSessions(
+      state.sessions.map((summary) =>
+        summary.id === sessionId ? toSessionSummary(next) : summary,
+      ),
+    ),
+  }))
+  const sessions = await db.loadAllSessions()
+  if (sessions.length > 0) schedulePush(sessions, fetch, 0)
+  return true
 }
 
 /**

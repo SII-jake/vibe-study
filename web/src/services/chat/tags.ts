@@ -64,3 +64,41 @@ export const sessionMatchesTag = (session: SessionSummary, tag: string | null): 
   if (!tag) return true
   return (session.tags ?? []).some((item) => item === tag || item.startsWith(`${tag}/`))
 }
+
+/** 手动编辑标签时的规整：斜杠层级、去空白与井号、最多 3 级、去重（大小写不敏感） */
+export const normalizeManualTags = (raw: string[]): string[] => {
+  const tags: string[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const segments = item
+      .trim()
+      .replace(/^#+/, '')
+      .replace(/／/g, '/')
+      .replace(/\s+/g, ' ')
+      .split('/')
+      .map((segment) => segment.trim())
+      .filter(Boolean)
+      .slice(0, 3)
+    const tag = segments.join('/').slice(0, 32)
+    if (tag === '') continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    tags.push(tag)
+  }
+  return tags
+}
+
+/** 标签树 → 全部路径（供编辑标签时提示已有标签） */
+export const flattenTagPaths = (tree: TagTreeNode[]): string[] => {
+  const paths: string[] = []
+  const visit = (nodes: TagTreeNode[]) => {
+    for (const node of nodes) {
+      paths.push(node.path)
+      visit(node.children)
+    }
+  }
+  visit(tree)
+  return paths
+}

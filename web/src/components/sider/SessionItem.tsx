@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { memo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { IconEditOutline16, IconEllipsisOutline16, IconTrashOutline16 } from '../base/icons.js'
+import { IconEditOutline16, IconEllipsisOutline16, IconTagOutline16, IconTrashOutline16 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { IconButton } from '../base/IconButton.js'
@@ -13,10 +13,12 @@ export const SessionItem = memo(function SessionItem({
   session,
   active,
   onDelete,
+  onEditTags,
 }: {
   session: SessionSummary
   active: boolean
   onDelete: () => void
+  onEditTags: () => void
 }) {
   const t = useTranslate()
   const [editing, setEditing] = useState(false)
@@ -79,6 +81,12 @@ export const SessionItem = memo(function SessionItem({
               label: t('sessionItemMenuRenameOption'),
               icon: <IconEditOutline16 />,
               onSelect: () => setEditing(true),
+            },
+            {
+              key: 'tags',
+              label: t('sessionTagEdit'),
+              icon: <IconTagOutline16 />,
+              onSelect: onEditTags,
             },
             {
               key: 'delete',
