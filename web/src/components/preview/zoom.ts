@@ -18,8 +18,12 @@ export const MAX_SCALE = 5
 /** 适应屏幕：不缩放、不偏移 */
 export const IDENTITY_ZOOM: ZoomState = { scale: 1, x: 0, y: 0 }
 
-export const clampScale = (scale: number) =>
-  Number.isFinite(scale) ? Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)) : MIN_SCALE
+/**
+ * 夹住缩放系数。maxScale 默认 MAX_SCALE；1:1 原尺寸可能本来就超过 5 倍
+ * （大图在窄屏上），调用方按内容抬高上限，免得点一下原尺寸又被夹回去。
+ */
+export const clampScale = (scale: number, maxScale: number = MAX_SCALE) =>
+  Number.isFinite(scale) ? Math.min(maxScale, Math.max(MIN_SCALE, scale)) : MIN_SCALE
 
 /** contain 后的显示尺寸（与 CSS object-fit: contain 同算法） */
 export const containSize = (natural: Size, viewport: Size): Size => {
@@ -36,8 +40,13 @@ export const panBounds = (zoom: ZoomState, viewport: Size, content: Size) => ({
 })
 
 /** 夹住缩放与偏移；scale 回到 1 时偏移一并归零 */
-export const clampZoom = (zoom: ZoomState, viewport: Size, content: Size): ZoomState => {
-  const scale = clampScale(zoom.scale)
+export const clampZoom = (
+  zoom: ZoomState,
+  viewport: Size,
+  content: Size,
+  maxScale: number = MAX_SCALE,
+): ZoomState => {
+  const scale = clampScale(zoom.scale, maxScale)
   if (scale <= MIN_SCALE) return IDENTITY_ZOOM
   const bounds = panBounds({ ...zoom, scale }, viewport, content)
   const limit = (value: number, max: number) =>
@@ -49,9 +58,14 @@ export const clampZoom = (zoom: ZoomState, viewport: Size, content: Size): ZoomS
 }
 
 /** 两指捏合的缩放倍数：按起始距离等比换算 */
-export const pinchScale = (startScale: number, startDistance: number, distance: number) => {
-  if (startDistance <= 0 || distance <= 0) return clampScale(startScale)
-  return clampScale(startScale * (distance / startDistance))
+export const pinchScale = (
+  startScale: number,
+  startDistance: number,
+  distance: number,
+  maxScale: number = MAX_SCALE,
+) => {
+  if (startDistance <= 0 || distance <= 0) return clampScale(startScale, maxScale)
+  return clampScale(startScale * (distance / startDistance), maxScale)
 }
 
 /**
@@ -66,13 +80,14 @@ export const zoomAt = (
   anchor: { x: number; y: number },
   viewport: Size,
   content: Size,
+  maxScale: number = MAX_SCALE,
 ): ZoomState => {
-  const scale = clampScale(nextScale)
+  const scale = clampScale(nextScale, maxScale)
   if (scale <= MIN_SCALE) return IDENTITY_ZOOM
-  const current = clampScale(zoom.scale)
+  const current = clampScale(zoom.scale, maxScale)
   const x = anchor.x - ((anchor.x - zoom.x) / current) * scale
   const y = anchor.y - ((anchor.y - zoom.y) / current) * scale
-  return clampZoom({ scale, x, y }, viewport, content)
+  return clampZoom({ scale, x, y }, viewport, content, maxScale)
 }
 
 /** 按手指位移平移（只在放大后有效，边界由 clampZoom 夹住） */
@@ -82,7 +97,8 @@ export const panBy = (
   dy: number,
   viewport: Size,
   content: Size,
+  maxScale: number = MAX_SCALE,
 ): ZoomState => {
   if (zoom.scale <= MIN_SCALE) return IDENTITY_ZOOM
-  return clampZoom({ scale: zoom.scale, x: zoom.x + dx, y: zoom.y + dy }, viewport, content)
+  return clampZoom({ scale: zoom.scale, x: zoom.x + dx, y: zoom.y + dy }, viewport, content, maxScale)
 }

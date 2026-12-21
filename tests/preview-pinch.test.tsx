@@ -137,3 +137,63 @@ describe('图片预览两指缩放', () => {
     expect(overlay()?.getAttribute('data-actual'), '归位这一下不切原尺寸').toBeNull()
   })
 })
+
+/**
+ * 点一下放大到 1:1 之后，捏合仍要能缩小（用户 2026-12-20 真机反馈）。
+ *
+ * 原来点图切的是另一套 CSS 布局（max-width:none + 滚动容器），捏合起点却按
+ * 适应屏幕的 1 倍算——只能放大、缩不回去，而且刚一捏就跳回适应屏幕。
+ * 现在点一下只是把缩放设成「1:1 原尺寸」那个倍数（自然宽 / 适应屏幕后的宽），
+ * 与捏合共用同一套缩放手势。
+ */
+describe('点一下放大到原尺寸后，捏合仍能缩放', () => {
+  /** 让容器有真实可视区：原尺寸倍数 = 自然宽 / 适应屏幕后的宽 */
+  const giveViewport = (box: HTMLElement) => {
+    Object.defineProperty(box, 'clientWidth', { value: 390, configurable: true })
+    Object.defineProperty(box, 'clientHeight', { value: 800, configurable: true })
+  }
+
+  it('点开后是「原尺寸」那个倍数（1170 宽在 390 宽视口上 = 2532/800 ≈ 3.165 倍）', () => {
+    const { box, img } = openImage()
+    giveViewport(box)
+    act(() => img.click())
+
+    expect(overlay()?.getAttribute('data-actual')).toBe('true')
+    expect(Number(overlay()?.getAttribute('data-zoom'))).toBeCloseTo(2532 / 800, 2)
+  })
+
+  it('原尺寸下两指合拢，倍数跟着变小', () => {
+    const { box, img } = openImage()
+    giveViewport(box)
+    act(() => img.click())
+    const before = Number(overlay()?.getAttribute('data-zoom'))
+    expect(before, '前提：点开后确实是放大态').toBeGreaterThan(1)
+
+    act(() => {
+      box.dispatchEvent(pointer('pointerdown', 1, 100, 400))
+      box.dispatchEvent(pointer('pointerdown', 2, 300, 400))
+      // 两指距离 200 → 100：倍数减半
+      box.dispatchEvent(pointer('pointermove', 2, 200, 400))
+    })
+
+    expect(Number(overlay()?.getAttribute('data-zoom'))).toBeCloseTo(before / 2, 2)
+    expect(overlay()?.getAttribute('data-actual'), '捏合接管后不再是原尺寸预设').toBeNull()
+  })
+
+  it('一路合拢能缩回适应屏幕', () => {
+    const { box, img } = openImage()
+    giveViewport(box)
+    act(() => img.click())
+
+    act(() => {
+      box.dispatchEvent(pointer('pointerdown', 1, 100, 400))
+      box.dispatchEvent(pointer('pointerdown', 2, 300, 400))
+      // 200 → 50：缩到四分之一，低于 1 被夹回适应屏幕
+      box.dispatchEvent(pointer('pointermove', 2, 150, 400))
+    })
+
+    expect(overlay()?.getAttribute('data-zoom')).toBeNull()
+    expect(overlay()?.getAttribute('data-actual')).toBeNull()
+    expect(previewImg()?.style.transform).toBe('')
+  })
+})
