@@ -153,6 +153,11 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       return
     }
     const rect = anchor.getBoundingClientRect()
+    // 锚点被隐藏（如 hover 结束把操作按钮 display:none）时没有盒子：按 (0,0) 重算会把
+    // 浮层甩到视口左上角；保持上一次位置即可。
+    if (rect.width === 0 && rect.height === 0) {
+      return
+    }
     const spaceAbove = rect.top - offset - VIEWPORT_PADDING
     const spaceBelow = window.innerHeight - rect.bottom - offset - VIEWPORT_PADDING
 

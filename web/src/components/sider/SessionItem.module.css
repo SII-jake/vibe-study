@@ -67,6 +67,11 @@
   margin-left: 4px;
 }
 
+/* 菜单打开期间保持「⋯」按钮可见：锚点不消失，浮层不会因 hover 结束而重定位 */
+.actionOpen {
+  display: flex;
+}
+
 .renameInput {
   box-sizing: border-box;
   width: 100%;
