@@ -146,3 +146,68 @@ export const selectVersion = (original: Session, messageId: string): Session => 
     ),
   }
 }
+
+/**
+ * 搜索命中跳转（用户 2026-12-21）：把指定消息切到可见链上。
+ * 沿该消息所在 lane 内的 parentId 链逐级把父节点的 selectedChildId 指向通往目标的
+ * 子节点；目标在根级另一版本（parentId 为 null 且不是 rootMessageId）时同步切换
+ * rootMessageId。只在 lane 内改选择，不碰主线挂载点；已在可见链上时原样返回。
+ */
+export const selectMessagePath = (original: Session, messageId: string): Session => {
+  if (original.rootMessageId === undefined) return original
+  const byId = new Map(original.messages.map((message) => [message.id, message]))
+  const target = byId.get(messageId)
+  if (!target) return original
+
+  // 向上找 lane 根：主线根、带 ask 的分支根，或根级另一版本（parentId 为 null）
+  let laneRoot: string | null = null
+  let cursor: Message | undefined = target
+  for (let guard = byId.size + 1; guard > 0 && cursor; guard -= 1) {
+    if (cursor.id === original.rootMessageId) {
+      laneRoot = cursor.id
+      break
+    }
+    if (cursor.role === 'user' && (cursor as Message & { ask?: unknown }).ask !== undefined) {
+      laneRoot = cursor.id
+      break
+    }
+    if ((cursor.parentId ?? null) === null) {
+      laneRoot = cursor.id
+      break
+    }
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
+  }
+  if (!laneRoot) return original
+
+  // lane 根 → 目标的路径
+  const chain: string[] = []
+  cursor = target
+  for (let guard = byId.size + 1; guard > 0 && cursor; guard -= 1) {
+    chain.unshift(cursor.id)
+    if (cursor.id === laneRoot) break
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined
+  }
+  if (chain[0] !== laneRoot) return original
+
+  const nextChild = new Map<string, string>()
+  for (let index = 0; index < chain.length - 1; index += 1) {
+    nextChild.set(chain[index]!, chain[index + 1]!)
+  }
+
+  const laneRootMessage = byId.get(laneRoot)!
+  const rootChanged =
+    (laneRootMessage.parentId ?? null) === null && laneRoot !== original.rootMessageId
+  let changed = rootChanged
+  const messages = original.messages.map((message) => {
+    const next = nextChild.get(message.id)
+    if (next === undefined || message.selectedChildId === next) return message
+    changed = true
+    return { ...message, selectedChildId: next }
+  })
+  if (!changed) return original
+  return {
+    ...original,
+    rootMessageId: rootChanged ? laneRoot : original.rootMessageId,
+    messages,
+  }
+}

@@ -5,7 +5,7 @@ import type { ChatModel, CreateMessageRequest } from '../api/types.js'
 import { extractFileIds, getFileErrorCode, isRetryableApiError } from '../api/errors.js'
 import { cancelUpload, describeUploadError, uploadAttachment, useUploads } from '../attachments.js'
 import { useSettings } from '../settings.js'
-import { appendBranch, getVisibleMessages, normalizeSession, selectVersion } from './branches.js'
+import { appendBranch, getVisibleMessages, normalizeSession, selectMessagePath, selectVersion } from './branches.js'
 import { laneAncestors, rootedConversation } from './rootedConversation.js'
 import * as db from './db.js'
 import {
@@ -1139,6 +1139,24 @@ export const selectMessageVersion = (sessionId: string, messageId: string) => {
   }
   updateSession(sessionId, (session) => selectVersion(session, messageId))
   persist(sessionId)
+}
+
+/**
+ * 搜索命中跳转（用户 2026-12-21）：把目标消息切到可见链上（跨版本/分支时改选
+ * selectedChildId），已在可见链上时不动、不落盘。流式期间保守挡住。
+ */
+export const revealMessage = (sessionId: string, messageId: string) => {
+  if (get().importingHistory || deletingSessions.has(sessionId)) {
+    return
+  }
+  if (isSessionStreaming(get(), sessionId)) {
+    return
+  }
+  const before = get().sessionCache[sessionId]
+  updateSession(sessionId, (session) => selectMessagePath(session, messageId))
+  if (get().sessionCache[sessionId] !== before) {
+    persist(sessionId)
+  }
 }
 
 /** 继续最后一条未完成的回答：保留原消息与开关，仅将新流的内容追加到原块之后。 */

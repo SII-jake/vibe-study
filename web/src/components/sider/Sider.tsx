@@ -1,16 +1,49 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
-import { newChat, removeSession, useChatStore } from '../../services/chat/store.js'
+import { searchChatSessions, type ChatSearchHit } from '../../services/chat/search.js'
+import {
+  newChat,
+  removeSession,
+  selectSession,
+  useChatStore,
+} from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
+import { IconCloseOutline16, IconSearchOutline16 } from '../base/icons.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
+import { requestMessageReveal } from '../session/messageRevealState.js'
 import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
 import { SiderShell } from './SiderShell.js'
 import styles from './Sider.module.css'
+
+/** 搜索词空白折叠，与 search.ts 的匹配口径一致（高亮不错位） */
+const searchNeedle = (query: string) => query.replace(/\s+/g, ' ').trim().toLowerCase()
+
+/** 把文本里的命中词包成 <mark>；大小写不敏感 */
+const highlightText = (text: string, query: string): ReactNode => {
+  const needle = searchNeedle(query)
+  if (needle === '') return text
+  const lower = text.toLowerCase()
+  const parts: ReactNode[] = []
+  let cursor = 0
+  let index = lower.indexOf(needle)
+  while (index >= 0) {
+    if (index > cursor) parts.push(text.slice(cursor, index))
+    parts.push(
+      <mark key={index} className={styles.searchMark}>
+        {text.slice(index, index + needle.length)}
+      </mark>,
+    )
+    cursor = index + needle.length
+    index = lower.indexOf(needle, cursor)
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
+}
 
 /** 聊天的会话列表；外壳（应用名/新建/设置）由 SiderShell 提供，与实验区侧栏共用同一份骨架 */
 export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
@@ -21,6 +54,64 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const groups = useMemo(() => groupSessions(sessions, now, t), [sessions, now, t])
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
+  // 聊天搜索（用户 2026-12-21）：标题 + 正文；输入防抖 150ms，结果只在侧栏内展示
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState<ChatSearchHit[] | null>(null)
+  const trimmedQuery = query.trim()
+
+  useEffect(() => {
+    if (trimmedQuery === '') {
+      setResults(null)
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      void searchChatSessions(trimmedQuery)
+        .then((hits) => {
+          if (!cancelled) setResults(hits)
+        })
+        .catch(() => {
+          if (!cancelled) setResults([])
+        })
+    }, 150)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [trimmedQuery, sessions])
+
+  const searchSlot = (
+    <div className={styles.searchWrap}>
+      <div className={styles.searchBox}>
+        <span className={styles.searchIcon}>
+          <IconSearchOutline16 />
+        </span>
+        <input
+          className={styles.searchInput}
+          value={query}
+          placeholder={t('sessionSearchPlaceholder')}
+          aria-label={t('sessionSearchPlaceholder')}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && query !== '') {
+              event.stopPropagation()
+              setQuery('')
+            }
+          }}
+        />
+        {query ? (
+          <button
+            type="button"
+            className={styles.searchClear}
+            aria-label={t('sessionSearchClear')}
+            onClick={() => setQuery('')}
+          >
+            <IconCloseOutline16 />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  )
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -50,25 +141,64 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
     <>
       <SiderShell
         mobile={mobile}
+        search={searchSlot}
         onCollapse={() => (mobile ? closeMobileSider() : setSiderCollapsed(true))}
         onNewChat={() => {
           newChat()
           closeMobileSider()
         }}
       >
-        {groups.map((group) => (
-          <div key={group.key} className={styles.section}>
-            <div className={styles.sectionHeader}>{group.label}</div>
-            {group.sessions.map((session) => (
-              <SessionItem
-                key={session.id}
-                session={session}
-                active={session.id === activeId}
-                onDelete={() => setDeleting(session)}
-              />
+        {trimmedQuery === '' ? (
+          groups.map((group) => (
+            <div key={group.key} className={styles.section}>
+              <div className={styles.sectionHeader}>{group.label}</div>
+              {group.sessions.map((session) => (
+                <SessionItem
+                  key={session.id}
+                  session={session}
+                  active={session.id === activeId}
+                  onDelete={() => setDeleting(session)}
+                />
+              ))}
+            </div>
+          ))
+        ) : results === null ? null : results.length === 0 ? (
+          <div className={styles.searchEmpty} data-session-search-empty>
+            {t('sessionSearchNoResult')}
+          </div>
+        ) : (
+          <div className={styles.searchResults} data-session-search-results>
+            {results.map((hit) => (
+              <button
+                key={hit.session.id}
+                type="button"
+                className={styles.searchItem}
+                data-session-search-hit={hit.session.id}
+                onClick={() => {
+                  selectSession(hit.session.id)
+                  if (hit.messageId) {
+                    requestMessageReveal(hit.session.id, hit.messageId)
+                  }
+                  closeMobileSider()
+                }}
+              >
+                <div className={styles.searchTitle}>
+                  {highlightText(hit.session.title || t('untitledChat'), trimmedQuery)}
+                </div>
+                {hit.messageId && hit.snippet ? (
+                  <div className={styles.searchSnippet}>
+                    <span className={styles.searchRole}>
+                      {hit.role === 'user'
+                        ? t('sessionSearchUserLabel')
+                        : t('sessionSearchAssistantLabel')}
+                    </span>
+                    <span>{highlightText(hit.snippet, trimmedQuery)}</span>
+                  </div>
+                ) : null}
+              </button>
             ))}
           </div>
-        ))}
+        )}
       </SiderShell>
       {deleting ? (
         <Modal

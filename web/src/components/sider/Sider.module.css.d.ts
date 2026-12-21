@@ -5,6 +5,18 @@ declare const styles: {
   readonly "appName": string;
   readonly "newChat": string;
   readonly "newChatIcon": string;
+  readonly "searchWrap": string;
+  readonly "searchBox": string;
+  readonly "searchIcon": string;
+  readonly "searchInput": string;
+  readonly "searchClear": string;
+  readonly "searchResults": string;
+  readonly "searchItem": string;
+  readonly "searchTitle": string;
+  readonly "searchSnippet": string;
+  readonly "searchRole": string;
+  readonly "searchMark": string;
+  readonly "searchEmpty": string;
   readonly "listWrap": string;
   readonly "list": string;
   readonly "section": string;

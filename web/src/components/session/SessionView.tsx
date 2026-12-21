@@ -11,9 +11,9 @@ import {
   planPromote,
   type PaneView,
 } from '../../services/chat/paneState.js'
-import { laneAncestors, rootedConversation } from '../../services/chat/rootedConversation.js'
+import { laneAncestors, messageLaneRoot, rootedConversation } from '../../services/chat/rootedConversation.js'
 import { laneTitle } from '../../services/chat/laneTitle.js'
-import { askAt, streamKeyOf, useChatStore } from '../../services/chat/store.js'
+import { askAt, revealMessage, streamKeyOf, useChatStore } from '../../services/chat/store.js'
 import {
   computeTrack,
   paneWidths,
@@ -34,6 +34,7 @@ import { AskPane } from './AskPane.js'
 import { AskSheet } from './AskSheet.js'
 import { AskTreePanel } from './AskTreePanel.js'
 import { installContextMenuGuard } from './contextMenuGuard.js'
+import { clearMessageReveal, useMessageReveal } from './messageRevealState.js'
 import { MobileHeader } from './MobileHeader.js'
 import { readAskSelection, type AskSelection } from './readAskSelection.js'
 import { TrackStage } from './TrackStage.js'
@@ -118,6 +119,37 @@ export const SessionView = ({
   }, [session.id, sessionRootId])
   // 桌面起草时中栏宽度的量取锚点；clientWidth 在挂载后才有值
   const containerRef = useRef<HTMLDivElement>(null)
+  // 搜索命中跳转（用户 2026-12-21）：把目标消息切到可见链上、视口移到它所在 lane，
+  // 渲染后滚动到该消息并短暂高亮。放复位 effect 之后：切会话同帧先复位再跳目标。
+  const revealTarget = useMessageReveal((state) => state.target)
+  useEffect(() => {
+    if (!revealTarget || revealTarget.sessionId !== session.id) return
+    clearMessageReveal()
+    revealMessage(session.id, revealTarget.messageId)
+    const laneRoot = messageLaneRoot(session, revealTarget.messageId)
+    if (laneRoot) {
+      setPane((current) => planJumpTo(current, laneRoot))
+    }
+    const messageId = revealTarget.messageId
+    let attempts = 0
+    const tick = () => {
+      const root = containerRef.current
+      const element = root
+        ? [...root.querySelectorAll<HTMLElement>('[data-message-id]')].find(
+            (candidate) => candidate.getAttribute('data-message-id') === messageId,
+          )
+        : undefined
+      if (element) {
+        element.scrollIntoView?.({ block: 'center' })
+        element.setAttribute('data-reveal-hit', 'true')
+        window.setTimeout(() => element.removeAttribute('data-reveal-hit'), 2400)
+        return
+      }
+      attempts += 1
+      if (attempts < 60) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, [revealTarget, session])
   // 长按区内的系统 contextmenu 不启动（配合壳 finish 拦截，防系统框"一闪而过"替身）
   useEffect(() => installContextMenuGuard(), [])
 

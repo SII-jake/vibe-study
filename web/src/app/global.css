@@ -52,3 +52,18 @@ body.change-theme *::after {
     overscroll-behavior-y: none;
   }
 }
+
+/* 搜索命中跳转：目标消息短暂高亮（SessionView 定位后挂上 data-reveal-hit，约 2.4s 后移除） */
+[data-reveal-hit='true'] {
+  animation: reveal-hit 2.4s ease-out;
+}
+
+@keyframes reveal-hit {
+  0% {
+    background-color: rgba(103, 158, 254, 0.3);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}

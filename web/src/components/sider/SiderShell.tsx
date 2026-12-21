@@ -23,6 +23,7 @@ export const SiderShell = ({
   onNewChat,
   onCollapse,
   mobile = false,
+  search,
 }: {
   /** 列表内容，落在可滚动区里 */
   children: ReactNode
@@ -30,6 +31,8 @@ export const SiderShell = ({
   /** 收起：桌面端收进按钮组，移动端关抽屉 */
   onCollapse: () => void
   mobile?: boolean
+  /** 列表上方的固定搜索位（聊天搜索用；不传则没有） */
+  search?: ReactNode
 }) => {
   const t = useTranslate()
 
@@ -55,6 +58,7 @@ export const SiderShell = ({
         </span>
         {t('newChat')}
       </button>
+      {search}
       <div className={styles.listWrap}>
         <div className={styles.list}>{children}</div>
       </div>

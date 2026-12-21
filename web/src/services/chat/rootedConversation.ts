@@ -74,3 +74,16 @@ export function laneAncestors(session: Session, centerNodeId: string | null): st
   }
   return laneIds
 }
+
+/**
+ * 消息所在 lane 的根消息 id（搜索命中跳转用）：主线根、追问分支根，
+ * 或根级另一版本（parentId 为 null）自身。
+ */
+export const messageLaneRoot = (session: Session, messageId: string): string | null => {
+  if (!session.rootMessageId) return null
+  const chain = laneAncestors(session, messageId)
+  const last = chain.at(-1)
+  if (last) return last
+  const message = session.messages.find((item) => item.id === messageId)
+  return message && (message.parentId ?? null) === null ? messageId : null
+}
