@@ -12,9 +12,11 @@ import * as db from './db.js'
 import {
   fetchSessionDetail,
   getDeletedSessionIds,
+  consumeDeferredPush,
   markSessionDeleted,
   pullSummaries,
   schedulePush,
+  setPendingRemoteDetailCount,
   setSyncFailureListener,
   unmarkSessionDeleted,
   type RemoteSummary,
@@ -307,8 +309,40 @@ type SummaryPatch = {
  * - 仅标题/标签等摘要字段变化（如服务端打标签）：本地读该会话改字段写回，不拉详情。
  * 返回远端摘要列表；未就绪或拉取失败返回 null。
  */
-const pullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
-  if (!get().ready || get().importingHistory) return null
+/** 详情拉取并发上限：手机上次级会话多时串行太慢 */
+const DETAIL_FETCH_CONCURRENCY = 6
+
+const runWithConcurrency = async <T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> => {
+  let index = 0
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    for (;;) {
+      const item = items[index]
+      index += 1
+      if (item === undefined) return
+      await worker(item)
+    }
+  })
+  await Promise.all(runners)
+}
+
+let pullAllInFlight: Promise<RemoteSummary[] | null> | null = null
+
+const pullSummariesAndDetails = (): Promise<RemoteSummary[] | null> => {
+  if (!get().ready || get().importingHistory) return Promise.resolve(null)
+  if (pullAllInFlight) return pullAllInFlight
+  const task = doPullSummariesAndDetails()
+  pullAllInFlight = task
+  void task.finally(() => {
+    if (pullAllInFlight === task) pullAllInFlight = null
+  })
+  return task
+}
+
+const doPullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
   const epoch = historyEpoch
   const localSummaries = await db.loadSessionSummaries()
   const deleted = getDeletedSessionIds()
@@ -344,26 +378,22 @@ const pullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
       ...(taggedMessageCount !== undefined ? { taggedMessageCount } : {}),
     })
   }
-  for (const id of toFetch) {
-    const detail = await fetchSessionDetail(id, fetch)
+  // 先把摘要级字段（标签/标题）写回并刷新列表：不依赖详情拉取，标签立刻可见
+  if (patches.length > 0) {
+    for (const patch of patches) {
+      if (epoch !== historyEpoch) return null
+      const session = await db.loadSession(patch.id)
+      if (!session) continue
+      await db.saveSession({
+        ...session,
+        title: patch.title,
+        ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
+        ...(patch.taggedMessageCount !== undefined
+          ? { taggedMessageCount: patch.taggedMessageCount }
+          : {}),
+      })
+    }
     if (epoch !== historyEpoch) return null
-    if (detail) await db.saveSession(detail)
-  }
-  for (const patch of patches) {
-    if (epoch !== historyEpoch) return null
-    const session = await db.loadSession(patch.id)
-    if (!session) continue
-    await db.saveSession({
-      ...session,
-      title: patch.title,
-      ...(patch.tags !== undefined ? { tags: patch.tags } : {}),
-      ...(patch.taggedMessageCount !== undefined
-        ? { taggedMessageCount: patch.taggedMessageCount }
-        : {}),
-    })
-  }
-  if (epoch !== historyEpoch) return null
-  if (toFetch.length > 0 || patches.length > 0) {
     const summaries = await db.loadSessionSummaries()
     set((state) => {
       const sessionCache = { ...state.sessionCache }
@@ -382,6 +412,31 @@ const pullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
       }
       return { sessions: sortSessions(summaries), sessionCache }
     })
+  }
+  // 再按需拉详情（本地缺失或远端更新）：有限并发；未补齐前暂缓整棵推送
+  if (toFetch.length > 0) {
+    const remaining = new Set(toFetch)
+    setPendingRemoteDetailCount(remaining.size)
+    try {
+      await runWithConcurrency(toFetch, DETAIL_FETCH_CONCURRENCY, async (id) => {
+        if (epoch !== historyEpoch) return
+        const detail = await fetchSessionDetail(id, fetch)
+        if (!detail || epoch !== historyEpoch) return
+        await db.saveSession(detail)
+        remaining.delete(id)
+      })
+    } finally {
+      setPendingRemoteDetailCount(epoch === historyEpoch ? remaining.size : 0)
+    }
+    if (epoch !== historyEpoch) return null
+    if (remaining.size < toFetch.length) {
+      const summaries = await db.loadSessionSummaries()
+      set({ sessions: sortSessions(summaries) })
+    }
+    if (remaining.size === 0 && consumeDeferredPush()) {
+      const sessions = await db.loadAllSessions()
+      if (sessions.length > 0) schedulePush(sessions, fetch, 0)
+    }
   }
   return pulled.summaries
 }
@@ -697,13 +752,24 @@ const ensureSessionLoaded = (id: string): Promise<void> => {
   sessionLoads.set(id, load)
   load.promise = (async () => {
     try {
-      const stored = await db.loadSession(id)
+      let stored = await db.loadSession(id)
       if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
         return
       }
       const summary = get().sessions.find((session) => session.id === id)
       if (!summary) {
         return
+      }
+      if (!stored) {
+        // 摘要列表里有的会话本地还没拉到详情（摘要同步后按需加载）：向服务端要一次
+        const detail = await fetchSessionDetail(id, fetch)
+        if (epoch !== historyEpoch || sessionLoads.get(id) !== load) {
+          return
+        }
+        if (detail) {
+          await db.saveSession(detail)
+          stored = detail
+        }
       }
       if (!stored) {
         throw new Error(`Session ${id} is missing from local storage`)

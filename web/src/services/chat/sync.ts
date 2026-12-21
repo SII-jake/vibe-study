@@ -313,8 +313,30 @@ export function mergeSessions(
   return [...merged.values()]
 }
 
+/**
+ * 摘要同步后本地仍缺详情（按需拉取中）的数量：>0 时暂缓整棵推送，
+ * 否则本地还不全的快照会把服务端已有而本地未拉到的会话抹掉。
+ */
+let pendingRemoteDetailCount = 0
+let pushDeferred = false
+
+export const setPendingRemoteDetailCount = (count: number) => {
+  pendingRemoteDetailCount = Math.max(0, count)
+}
+
+/** 取走「期间有推送被暂缓」的标记（补齐后调用方据此补推一次） */
+export const consumeDeferredPush = (): boolean => {
+  const deferred = pushDeferred
+  pushDeferred = false
+  return deferred
+}
+
 /** 执行一次推送（含 409 自愈重推）；返回是否最终成功。 */
 async function runPush(sessions: Session[], fetchImpl: SyncFetch): Promise<boolean> {
+  if (pendingRemoteDetailCount > 0) {
+    pushDeferred = true
+    return false
+  }
   const pending = mergeSessions(sessions, [], deletedIds)
   const first = await pushSessions({ baseVersion, sessions: pending }, fetchImpl)
   if (!first) return false
