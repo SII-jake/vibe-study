@@ -30,6 +30,7 @@ export const zh = {
   autoTagNothing: '没有需要打标签的对话',
   autoTagFailed: '自动打标签失败：{message}',
   sessionTagFilterAll: '全部',
+  sessionSearchToggle: '搜索对话',
   sessionSearchPlaceholder: '搜索对话…',
   sessionSearchNoResult: '没有找到相关对话',
   sessionSearchClear: '清除搜索',

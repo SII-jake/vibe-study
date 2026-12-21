@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { setSiderCollapsed } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
@@ -13,6 +13,7 @@ import {
 } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
+import { IconButton } from '../base/IconButton.js'
 import { IconCloseOutline16, IconSearchOutline16 } from '../base/icons.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
@@ -55,10 +56,26 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const [now, setNow] = useState(Date.now)
   const [deleting, setDeleting] = useState<SessionSummary | null>(null)
   const [deletePending, setDeletePending] = useState(false)
-  // 聊天搜索（用户 2026-12-21）：标题 + 正文；输入防抖 150ms，结果只在侧栏内展示
+  // 聊天搜索（用户 2026-12-21）：标题 + 正文；输入防抖 150ms，结果只在侧栏内展示。
+  // 默认收起成顶栏搜索图标，点开才显示输入框（用户 2026-12-21）。
+  const [searchOpen, setSearchOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<ChatSearchHit[] | null>(null)
   const trimmedQuery = query.trim()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus()
+  }, [searchOpen])
+
+  const toggleSearch = () => {
+    if (searchOpen) {
+      setSearchOpen(false)
+      setQuery('')
+    } else {
+      setSearchOpen(true)
+    }
+  }
   // 标签快捷筛选（用户 2026-12-21）：标签是树状路径，选父标签覆盖其整棵子树
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const tagTree = useMemo(() => buildTagTree(sessions), [sessions])
@@ -178,39 +195,54 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       </div>
     ) : null
 
-  const searchSlot = (
-    <div className={styles.searchWrap}>
-      <div className={styles.searchBox}>
-        <span className={styles.searchIcon}>
-          <IconSearchOutline16 />
-        </span>
-        <input
-          className={styles.searchInput}
-          value={query}
-          placeholder={t('sessionSearchPlaceholder')}
-          aria-label={t('sessionSearchPlaceholder')}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && query !== '') {
-              event.stopPropagation()
-              setQuery('')
-            }
-          }}
-        />
-        {query ? (
-          <button
-            type="button"
-            className={styles.searchClear}
-            aria-label={t('sessionSearchClear')}
-            onClick={() => setQuery('')}
-          >
-            <IconCloseOutline16 />
-          </button>
-        ) : null}
-      </div>
-      {tagFilter}
-    </div>
+  const searchButton = (
+    <IconButton
+      size="m"
+      icon={<IconSearchOutline16 />}
+      tooltip={t('sessionSearchToggle')}
+      tooltipPlacement="bottom"
+      aria-expanded={searchOpen}
+      onClick={toggleSearch}
+    />
   )
+
+  const searchSlot =
+    searchOpen || tagTree.length > 0 ? (
+      <div className={styles.searchWrap}>
+        {searchOpen ? (
+          <div className={styles.searchBox}>
+            <span className={styles.searchIcon}>
+              <IconSearchOutline16 />
+            </span>
+            <input
+              ref={searchInputRef}
+              className={styles.searchInput}
+              value={query}
+              placeholder={t('sessionSearchPlaceholder')}
+              aria-label={t('sessionSearchPlaceholder')}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return
+                event.stopPropagation()
+                if (query !== '') setQuery('')
+                else setSearchOpen(false)
+              }}
+            />
+            {query ? (
+              <button
+                type="button"
+                className={styles.searchClear}
+                aria-label={t('sessionSearchClear')}
+                onClick={() => setQuery('')}
+              >
+                <IconCloseOutline16 />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {tagFilter}
+      </div>
+    ) : null
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -241,6 +273,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       <SiderShell
         mobile={mobile}
         search={searchSlot}
+        topAction={searchButton}
         onCollapse={() => (mobile ? closeMobileSider() : setSiderCollapsed(true))}
         onNewChat={() => {
           newChat()

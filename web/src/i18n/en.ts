@@ -36,6 +36,7 @@ export const en = {
   autoTagNothing: 'No chats need tagging',
   autoTagFailed: 'Auto-tagging failed: {message}',
   sessionTagFilterAll: 'All',
+  sessionSearchToggle: 'Search chats',
   sessionSearchPlaceholder: 'Search chats…',
   sessionSearchNoResult: 'No matching chats',
   sessionSearchClear: 'Clear search',

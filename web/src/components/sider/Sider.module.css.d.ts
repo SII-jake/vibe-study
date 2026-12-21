@@ -2,6 +2,7 @@ declare const styles: {
   readonly "sider": string;
   readonly "switchWrap": string;
   readonly "top": string;
+  readonly "topActions": string;
   readonly "appName": string;
   readonly "newChat": string;
   readonly "newChatIcon": string;
