@@ -199,23 +199,29 @@ export const normalizeTags = (rawTags, existingPaths = []) => {
   )
 }
 
-const TAG_SYSTEM_PROMPT = `你是一个对话分类助手。请根据用户在一个对话里提出的问题，为这个对话选择 1-3 个中文标签。
+const TAG_SYSTEM_PROMPT = `你是一个对话分类助手。请根据对话标题、用户在一个对话里提出的问题，以及这个对话当前的标签，为这个对话选择 1-3 个中文标签。
 标签是树状目录路径，用 / 分隔层级（例如 编程/前端、学习/数学），每级 2-6 个字，最多 3 级。
 规则：
 1. 优先复用「已有标签」里的完整路径：只要已有标签能概括这个对话，就直接使用它，不要新建近义标签。
-2. 只有确实没有合适的已有标签时，才创建新标签；新标签要简短、通用，便于以后复用。
-3. 只依据用户提出的问题判断主题。
-4. 只输出一个 JSON 字符串数组，不要输出任何解释或其它文字，例如：["学习/数学", "编程"]。`
+2. 「当前标签」是这个对话上次打的标签：仍然合适就保留；不合适可替换；新增内容改变主题时相应调整。
+3. 只有确实没有合适的已有标签时，才创建新标签；新标签要简短、通用，便于以后复用。
+4. 只依据对话标题、用户提出的问题与当前标签判断主题。
+5. 只输出一个 JSON 字符串数组，不要输出任何解释或其它文字，例如：["学习/数学", "编程"]。`
 
-/** 单个会话的提示词：已有标签树 + 用户问题（不含回答正文） */
+/** 单个会话的提示词：会话标题 + 当前标签 + 已有标签树 + 用户问题（不含回答正文） */
 export const buildTagPrompt = (session, tree) => {
   const existing = flattenTagPaths(tree)
   const existingText = existing.length > 0 ? existing.map((path) => `- ${path}`).join('\n') : '（暂无）'
+  const title = (typeof session?.title === 'string' ? session.title.trim() : '') || '（无标题）'
+  const currentTags = (Array.isArray(session?.tags) ? session.tags : []).filter(
+    (tag) => typeof tag === 'string' && tag.trim() !== '',
+  )
+  const currentText = currentTags.length > 0 ? currentTags.join('、') : '（无）'
   const texts = collectUserTexts(session)
   const questionLines = texts.map((text, index) => `${index + 1}. ${text}`).join('\n')
   return {
     system: TAG_SYSTEM_PROMPT,
-    user: `已有标签：\n${existingText}\n\n这个对话中用户提过的问题：\n${questionLines}\n\n请输出这个对话的标签 JSON 数组：`,
+    user: `对话标题：${title}\n当前标签：${currentText}\n\n已有标签：\n${existingText}\n\n这个对话中用户提过的问题：\n${questionLines}\n\n请输出这个对话的标签 JSON 数组：`,
   }
 }
 

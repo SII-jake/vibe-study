@@ -175,17 +175,34 @@ describe('parseTagResponse / normalizeTags', () => {
 })
 
 describe('buildTagPrompt', () => {
-  it('提示词包含已有标签树与用户问题，不含回答正文', () => {
-    const session = makeSession('s1', [
-      user('u1', '什么是复利？'),
-      assistant('a1', '复利是利滚利，回答里独有的词XYZ。'),
+  it('提示词包含已有标签树、会话标题、当前标签与用户问题，不含回答正文', () => {
+    const session = makeSession(
+      's1',
+      [
+        user('u1', '什么是复利？'),
+        assistant('a1', '复利是利滚利，回答里独有的词XYZ。'),
+      ],
+      { title: '复利入门', tags: ['金融/投资'] },
+    )
+    const tree = buildTagTree([
+      makeSession('other', [], { tags: ['学习/数学'] }),
+      session,
     ])
-    const tree = buildTagTree([makeSession('other', [], { tags: ['学习/数学'] })])
     const { system, user: prompt } = buildTagPrompt(session, tree)
     expect(system).toContain('JSON')
     expect(prompt).toContain('学习/数学')
+    expect(prompt).toContain('复利入门')
+    expect(prompt).toContain('当前标签')
+    expect(prompt).toContain('金融/投资')
     expect(prompt).toContain('什么是复利？')
     expect(prompt).not.toContain('回答里独有的词XYZ')
+  })
+
+  it('没有标签的会话标成（无），标题缺失时不崩', () => {
+    const session = makeSession('s2', [user('u1', '问题')], { title: '' })
+    const { user: prompt } = buildTagPrompt(session, [])
+    expect(prompt).toContain('当前标签：（无）')
+    expect(prompt).toContain('对话标题：（无标题）')
   })
 })
 
