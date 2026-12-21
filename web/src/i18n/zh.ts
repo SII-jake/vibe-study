@@ -29,6 +29,7 @@ export const zh = {
   autoTagDone: '已为 {count} 个对话打上标签',
   autoTagNothing: '没有需要打标签的对话',
   autoTagFailed: '自动打标签失败：{message}',
+  autoTagSyncFailed: '对话尚未同步到服务端，已取消打标签，请稍后重试',
   sessionTagFilterAll: '全部',
   sessionSearchPlaceholder: '搜索对话…',
   sessionSearchNoResult: '没有找到相关对话',

@@ -1,4 +1,5 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
@@ -138,6 +139,30 @@ describe('/api/nodes', () => {
       expect((await bad({ baseVersion: 'x', nodes: [] })).status).toBe(400)
       expect((await bad({ nodes: [] })).status).toBe(400)
       expect(store.getVersion()).toBe(0)
+    } finally {
+      await running.close()
+    }
+  })
+
+  it('PUT /api/nodes 支持 gzip 请求体（大快照压缩上传）', async () => {
+    const { createHandler } = await import('../server/handler.mjs')
+    const store = createNodeStore({ filePath: join(dir, 'nodes.json') })
+    const handler = createHandler(
+      { baseUrl: '', apiKey: '', model: '', models: [], serperKey: '', jinaKey: '' },
+      fetch,
+      { nodeStore: store },
+    )
+    const running = await serve(handler)
+    try {
+      const body = gzipSync(Buffer.from(JSON.stringify({ baseVersion: 0, nodes: [NODE_A] })))
+      const response = await fetch(`${running.base}/api/nodes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' },
+        body,
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({ version: 1 })
+      expect(store.getNodes()).toEqual([NODE_A])
     } finally {
       await running.close()
     }

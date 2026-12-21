@@ -13,7 +13,7 @@ vi.mock('../web/src/services/chat/db.js', () => dbMock)
 
 const syncMock = vi.hoisted(() => ({
   flushPush: vi.fn(async () => {}),
-  pushSessionsNow: vi.fn(async () => {}),
+  pushSessionsNow: vi.fn(async () => true),
 }))
 vi.mock('../web/src/services/chat/sync.js', () => syncMock)
 
@@ -47,6 +47,7 @@ const session: Session = {
 beforeEach(() => {
   vi.clearAllMocks()
   dbMock.loadAllSessions.mockResolvedValue([session])
+  syncMock.pushSessionsNow.mockResolvedValue(true)
 })
 
 describe('runAutoTag 客户端流程', () => {
@@ -89,6 +90,18 @@ describe('runAutoTag 客户端流程', () => {
     expect(final.lastResult?.tagged).toBe(2)
     expect(seen).toEqual([true, true, false])
     expect(storeMock.pullFromServer).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+
+  it('本地快照推送失败时中止打标签：不 POST 触发、不拉取', async () => {
+    syncMock.pushSessionsNow.mockResolvedValue(false)
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(status()), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(runAutoTag({ pollMs: 0 })).rejects.toThrow()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(storeMock.pullFromServer).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 

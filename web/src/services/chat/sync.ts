@@ -23,7 +23,7 @@ export type SyncFetch = (input: string, init?: RequestInit) => Promise<Response>
 /** 同步乐观锁的本地基准（启动时与远端对齐后维护在这里）。 */
 let baseVersion = 0
 let pushTimer: ReturnType<typeof setTimeout> | null = null
-let uploadChain: Promise<void> = Promise.resolve()
+let uploadChain: Promise<unknown> = Promise.resolve()
 /** 尚未触发的防抖任务（flushPush 可直接提前执行它，让测试与切页前冲刷可控）。 */
 let pendingTask: { sessions: Session[]; fetchImpl: SyncFetch } | null = null
 /**
@@ -150,17 +150,38 @@ function failPush(failure: SyncFailure): null {
  * 本地变更 → 全量推送到服务端。失败（网络/非 2xx）不抛，返回 null；
  * 409 冲突返回最新版本号与远端会话，由调用方合并后重推。
  */
+/** 超过该体积的推送体用 gzip 上传：导入大量历史后整棵快照会超出服务端 32MB 上限。 */
+const GZIP_PUSH_MIN_BYTES = 512 * 1024
+
+/** 大 payload 用 gzip 压缩（带 Content-Encoding: gzip）；不支持压缩或失败时退回明文。 */
+const encodePushBody = async (
+  payload: string,
+): Promise<{ body: string | ArrayBuffer; headers: Record<string, string> }> => {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (payload.length < GZIP_PUSH_MIN_BYTES || typeof CompressionStream === 'undefined') {
+    return { body: payload, headers }
+  }
+  try {
+    const stream = new Blob([payload]).stream().pipeThrough(new CompressionStream('gzip'))
+    const compressed = await new Response(stream).arrayBuffer()
+    return { body: compressed, headers: { ...headers, 'Content-Encoding': 'gzip' } }
+  } catch {
+    return { body: payload, headers }
+  }
+}
+
 export async function pushSessions(
   { baseVersion: base, sessions }: { baseVersion: number; sessions: Session[] },
   fetchImpl: SyncFetch,
 ): Promise<{ ok: true; version: number } | { ok: false; version: number; sessions: Session[] } | null> {
   let response: Response
   const payload = JSON.stringify({ baseVersion: base, nodes: sessionsToNodes(sessions) })
+  const encoded = await encodePushBody(payload)
   try {
     response = await fetchImpl('/api/nodes', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: payload,
+      headers: encoded.headers,
+      body: encoded.body,
     })
   } catch {
     return failPush({ reason: 'network', size: payload.length })
@@ -304,20 +325,24 @@ export const remoteSessionDiffers = (local: Session | undefined, remote: Session
   return !sameTagList(local.tags, remote.tags)
 }
 
-/** 执行一次推送（含 409 自愈重推）。 */
-async function runPush(sessions: Session[], fetchImpl: SyncFetch): Promise<void> {
+/** 执行一次推送（含 409 自愈重推）；返回是否最终成功。 */
+async function runPush(sessions: Session[], fetchImpl: SyncFetch): Promise<boolean> {
   const pending = mergeSessions(sessions, [], deletedIds)
   const first = await pushSessions({ baseVersion, sessions: pending }, fetchImpl)
-  if (!first) return
+  if (!first) return false
   if (first.ok) {
     baseVersion = first.version
-    return
+    return true
   }
   // 冲突自愈：基准前移到远端版本，把远端会话并入（本地较新者胜），再推一次。
   baseVersion = first.version
   const healed = mergeSessions(pending, first.sessions, deletedIds)
   const retry = await pushSessions({ baseVersion, sessions: healed }, fetchImpl)
-  if (retry?.ok) baseVersion = retry.version
+  if (retry?.ok) {
+    baseVersion = retry.version
+    return true
+  }
+  return false
 }
 
 /**
@@ -338,7 +363,7 @@ export function schedulePush(sessions: Session[], fetchImpl: SyncFetch, debounce
 }
 
 /** 立即把本地整棵快照推给服务端（不等防抖；手动打标签前确保服务端拿到最新会话）。 */
-export const pushSessionsNow = (sessions: Session[], fetchImpl: SyncFetch = fetch): Promise<void> =>
+export const pushSessionsNow = (sessions: Session[], fetchImpl: SyncFetch = fetch): Promise<boolean> =>
   runPush(sessions, fetchImpl)
 
 /** 立即执行尚未触发的防抖推送，并等待所有在飞的推送上链完成（测试/切页前冲刷）。 */

@@ -2,6 +2,7 @@
  * 自动打标签的客户端入口（用户 2026-12-21）：手动按钮触发服务端批量打标签，
  * 轮询进度，完成后把服务端快照里的标签拉回本地。
  */
+import { translate } from '../../i18n/index.js'
 import * as db from './db.js'
 import { flushPush, pushSessionsNow } from './sync.js'
 import { pullFromServer } from './store.js'
@@ -37,11 +38,14 @@ const readStatus = async (response: Response): Promise<AutoTagStatus> => {
 export const fetchAutoTagStatus = async (): Promise<AutoTagStatus> =>
   readStatus(await fetch(TAGS_URL))
 
-/** 先把本地最新快照推给服务端（打标签作用于服务端同步快照），再触发一次手动运行 */
+/** 先把本地最新快照推给服务端（打标签作用于服务端同步快照），再触发一次手动运行；推送失败则中止 */
 export const startAutoTag = async (): Promise<AutoTagStatus> => {
   await flushPush()
   const sessions = await db.loadAllSessions()
-  if (sessions.length > 0) await pushSessionsNow(sessions)
+  if (sessions.length > 0) {
+    const synced = await pushSessionsNow(sessions)
+    if (!synced) throw new Error(translate('autoTagSyncFailed'))
+  }
   return readStatus(await fetch(TAGS_URL, { method: 'POST' }))
 }
 

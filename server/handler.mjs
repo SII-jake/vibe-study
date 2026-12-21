@@ -6,10 +6,11 @@ import { createAutoTagRunner } from './auto-tag.mjs'
 import { readBuildInfo } from './build-info.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { gzip } from 'node:zlib'
+import { gunzip, gzip } from 'node:zlib'
 import { promisify } from 'node:util'
 
 const gzipAsync = promisify(gzip)
+const gunzipAsync = promisify(gunzip)
 
 /** 产物目录缺省值：与 server/index.mjs 同口径（仓库内 dist），可用 opts.distDir 覆盖。 */
 const DEFAULT_DIST_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
@@ -294,7 +295,18 @@ export function createHandler(config, fetchImpl = fetch, opts = {}) {
       let payload
       let read
       try {
-        read = await readBody(request, maxBodyBytes)
+        // 大快照由客户端 gzip 压缩上传（Content-Encoding: gzip）；解压后再按 JSON 解析。
+        // 上限仍按压缩后的请求体计，32MB 压缩体约可承载 68MB 明文 JSON。
+        if ((request.headers['content-encoding'] ?? '').toLowerCase().includes('gzip')) {
+          const raw = await readRawBody(request, maxBodyBytes)
+          if (!raw.ok) {
+            sendJson(response, 413, { error: '请求体过大', limit: raw.limit, size: raw.size })
+            return
+          }
+          read = { ok: true, body: (await gunzipAsync(raw.body)).toString('utf8') }
+        } else {
+          read = await readBody(request, maxBodyBytes)
+        }
       } catch {
         sendJson(response, 400, { error: '请求体不是合法 JSON' })
         return
