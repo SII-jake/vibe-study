@@ -110,6 +110,15 @@ const wait = async (ms = 220) => {
   })
 }
 
+/** 默认只显示搜索图标；点一下才展开输入框 */
+const openSearch = () => {
+  const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="搜索对话"]')!
+  expect(toggle).toBeTruthy()
+  act(() => {
+    toggle.click()
+  })
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   setLocale('zh-CN')
@@ -141,6 +150,7 @@ describe('侧栏聊天搜索', () => {
     act(() => {
       root.render(<Sider />)
     })
+    openSearch()
     const input = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
     expect(input).toBeTruthy()
 
@@ -168,6 +178,7 @@ describe('侧栏聊天搜索', () => {
     act(() => {
       root.render(<Sider />)
     })
+    openSearch()
     const input = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
     typeInto(input, '无关')
     await wait()
@@ -183,11 +194,47 @@ describe('侧栏聊天搜索', () => {
     act(() => {
       root.render(<Sider />)
     })
+    openSearch()
     const input = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
     typeInto(input, '量子力学')
     await wait()
     expect(container.querySelector('[data-session-search-empty]')?.textContent).toContain(
       '没有找到相关对话',
     )
+  })
+
+  it('默认只显示搜索图标不显示输入框；点击展开并聚焦，Esc 收起并清空搜索', async () => {
+    act(() => {
+      root.render(<Sider />)
+    })
+    expect(container.querySelector('input[aria-label="搜索对话…"]')).toBeNull()
+    expect(container.querySelector('button[aria-label="搜索对话"]')).toBeTruthy()
+
+    openSearch()
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
+    expect(input).toBeTruthy()
+    expect(document.activeElement).toBe(input)
+
+    typeInto(input, '复利')
+    await wait()
+    expect(container.querySelector('[data-session-search-results]')).toBeTruthy()
+
+    // 第一次 Esc 清空搜索词（仍保留输入框）
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(input.value).toBe('')
+    expect(container.querySelector('[data-session-search-results]')).toBeNull()
+
+    // 再按一次 Esc 收起输入框
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(container.querySelector('input[aria-label="搜索对话…"]')).toBeNull()
+
+    // 再点图标重新展开，之前搜索词已清空
+    openSearch()
+    const reopened = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
+    expect(reopened.value).toBe('')
   })
 })

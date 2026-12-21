@@ -37,6 +37,7 @@ export const en = {
   autoTagFailed: 'Auto-tagging failed: {message}',
   autoTagSyncFailed: 'Chats are not synced to the server yet; tagging cancelled. Please try again.',
   sessionTagFilterAll: 'All',
+  sessionSearchToggle: 'Search chats',
   sessionSearchPlaceholder: 'Search chats…',
   sessionSearchNoResult: 'No matching chats',
   sessionSearchClear: 'Clear search',

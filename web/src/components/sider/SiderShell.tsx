@@ -24,6 +24,7 @@ export const SiderShell = ({
   onCollapse,
   mobile = false,
   search,
+  topAction,
 }: {
   /** 列表内容，落在可滚动区里 */
   children: ReactNode
@@ -33,6 +34,8 @@ export const SiderShell = ({
   mobile?: boolean
   /** 列表上方的固定搜索位（聊天搜索用；不传则没有） */
   search?: ReactNode
+  /** 顶栏右侧、收起按钮之前的额外按钮（聊天搜索入口用；不传则没有） */
+  topAction?: ReactNode
 }) => {
   const t = useTranslate()
 
@@ -44,13 +47,16 @@ export const SiderShell = ({
       </div>
       <div className={styles.top}>
         <div className={styles.appName}>{t('appName')}</div>
-        <IconButton
-          size="m"
-          icon={<IconPanelLeftOutline16 />}
-          tooltip={t('collapseSiderbarButton')}
-          tooltipPlacement="bottom"
-          onClick={onCollapse}
-        />
+        <div className={styles.topActions}>
+          {topAction}
+          <IconButton
+            size="m"
+            icon={<IconPanelLeftOutline16 />}
+            tooltip={t('collapseSiderbarButton')}
+            tooltipPlacement="bottom"
+            onClick={onCollapse}
+          />
+        </div>
       </div>
       <button type="button" className={styles.newChat} onClick={onNewChat}>
         <span className={styles.newChatIcon}>

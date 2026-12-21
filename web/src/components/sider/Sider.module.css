@@ -27,6 +27,13 @@
   flex-shrink: 0;
 }
 
+.topActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
 .appName {
   min-width: 0;
   padding-left: 4px;
@@ -154,6 +161,10 @@
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+
+  &:first-child {
+    margin-top: 0;
+  }
 }
 
 .tagRow {

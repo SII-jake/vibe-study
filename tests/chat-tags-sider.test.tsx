@@ -165,6 +165,10 @@ describe('侧栏标签快捷筛选', () => {
       root.render(<Sider />)
     })
     clickChip('学习')
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="搜索对话"]')!
+    act(() => {
+      toggle.click()
+    })
     const input = container.querySelector<HTMLInputElement>('input[aria-label="搜索对话…"]')!
     typeInto(input, 'React')
     await wait()
