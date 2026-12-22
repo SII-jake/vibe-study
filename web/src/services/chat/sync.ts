@@ -16,6 +16,13 @@
  *    窗口聚焦）增量拉取，本地较新的同名会话不被覆盖。
  */
 import type { Session, SessionSummary } from './types.js'
+import {
+  markPendingDetails,
+  markPendingPush,
+  markPushFailure,
+  markPushing,
+  markSynced,
+} from './syncStatus.js'
 
 /** 允许测试注入签名与 Node fetch 对齐的实现。 */
 export type SyncFetch = (input: string, init?: RequestInit) => Promise<Response>
@@ -160,6 +167,7 @@ export const setSyncFailureListener = (
  */
 function failPush(failure: SyncFailure): null {
   lastSyncFailure = failure
+  markPushFailure(failure.reason)
   console.warn('[sync] 会话推送失败', failure)
   failureListener?.(failure)
   return null
@@ -225,6 +233,8 @@ export async function pushSessions(
   const body = (await response.json().catch(() => null)) as { version?: number } | null
   if (!body || typeof body.version !== 'number') return failPush({ reason: 'malformed', status: response.status })
   lastSyncFailure = null
+  markPushFailure(null)
+  markSynced()
   failureListener?.(null)
   return { ok: true, version: body.version }
 }
@@ -322,6 +332,7 @@ let pushDeferred = false
 
 export const setPendingRemoteDetailCount = (count: number) => {
   pendingRemoteDetailCount = Math.max(0, count)
+  markPendingDetails(pendingRemoteDetailCount)
 }
 
 /** 取走「期间有推送被暂缓」的标记（补齐后调用方据此补推一次） */
@@ -335,24 +346,31 @@ export const consumeDeferredPush = (): boolean => {
 async function runPush(sessions: Session[], fetchImpl: SyncFetch): Promise<boolean> {
   if (pendingRemoteDetailCount > 0) {
     pushDeferred = true
+    markPendingPush(true)
     return false
   }
-  const pending = mergeSessions(sessions, [], deletedIds)
-  const first = await pushSessions({ baseVersion, sessions: pending }, fetchImpl)
-  if (!first) return false
-  if (first.ok) {
+  markPendingPush(false)
+  markPushing(true)
+  try {
+    const pending = mergeSessions(sessions, [], deletedIds)
+    const first = await pushSessions({ baseVersion, sessions: pending }, fetchImpl)
+    if (!first) return false
+    if (first.ok) {
+      baseVersion = first.version
+      return true
+    }
+    // 冲突自愈：基准前移到远端版本，把远端会话并入（本地较新者胜），再推一次。
     baseVersion = first.version
-    return true
+    const healed = mergeSessions(pending, first.sessions, deletedIds)
+    const retry = await pushSessions({ baseVersion, sessions: healed }, fetchImpl)
+    if (retry?.ok) {
+      baseVersion = retry.version
+      return true
+    }
+    return false
+  } finally {
+    markPushing(false)
   }
-  // 冲突自愈：基准前移到远端版本，把远端会话并入（本地较新者胜），再推一次。
-  baseVersion = first.version
-  const healed = mergeSessions(pending, first.sessions, deletedIds)
-  const retry = await pushSessions({ baseVersion, sessions: healed }, fetchImpl)
-  if (retry?.ok) {
-    baseVersion = retry.version
-    return true
-  }
-  return false
 }
 
 /**
@@ -363,6 +381,7 @@ async function runPush(sessions: Session[], fetchImpl: SyncFetch): Promise<boole
 export function schedulePush(sessions: Session[], fetchImpl: SyncFetch, debounceMs = 1500) {
   if (pushTimer) clearTimeout(pushTimer)
   pendingTask = { sessions, fetchImpl }
+  markPendingPush(true)
   pushTimer = setTimeout(() => {
     pushTimer = null
     const task = pendingTask

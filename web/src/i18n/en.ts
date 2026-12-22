@@ -12,6 +12,14 @@ export const en = {
   sessionLoadFailed: 'Unable to load this chat. Please try again.',
   sessionSaveFailed:
     'Chats or attachments have not been saved locally. Retry before closing this page.',
+  syncStatusIdle: 'Not synced yet',
+  syncStatusSynced: 'Synced',
+  syncStatusPulling: 'Syncing chats…',
+  syncStatusPullingProgress: 'Fetching chat details {done}/{total}',
+  syncStatusPushing: 'Uploading chats…',
+  syncStatusPendingPush: 'Changes waiting to upload…',
+  syncStatusPendingDetails: '{count} chat details pending',
+  syncStatusFailed: 'Sync failed',
   syncFailed:
     'This chat has not been synced to the server yet. Other devices may miss the latest content.',
   syncTooLarge:

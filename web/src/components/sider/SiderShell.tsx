@@ -16,6 +16,7 @@ import { IconPanelLeftOutline16, IconSettingsOutline16, NewChatIcon } from '../b
 import { IconButton } from '../base/IconButton.js'
 import { openSettings } from '../settings/settingsDialogState.js'
 import { ViewSwitcher } from '../../app/ViewSwitcher.js'
+import { SyncStatusBar } from './SyncStatusBar.js'
 import styles from './Sider.module.css'
 
 export const SiderShell = ({
@@ -68,6 +69,7 @@ export const SiderShell = ({
       <div className={styles.listWrap}>
         <div className={styles.list}>{children}</div>
       </div>
+      <SyncStatusBar />
       <div className={styles.bottom}>
         <button type="button" className={styles.settings} onClick={() => openSettings('general')}>
           <span className={styles.settingsIcon}>

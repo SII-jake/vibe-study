@@ -8,6 +8,7 @@ import { useSettings } from '../settings.js'
 import { appendBranch, getVisibleMessages, normalizeSession, selectMessagePath, selectVersion } from './branches.js'
 import { laneAncestors, rootedConversation } from './rootedConversation.js'
 import { normalizeManualTags } from './tags.js'
+import { markPullEnd, markPullStart, setPullProgress } from './syncStatus.js'
 import * as db from './db.js'
 import {
   fetchSessionDetail,
@@ -344,6 +345,21 @@ const pullSummariesAndDetails = (): Promise<RemoteSummary[] | null> => {
 
 const doPullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
   const epoch = historyEpoch
+  markPullStart()
+  let ok = false
+  try {
+    return await pullSummariesAndDetailsInner(epoch, () => {
+      ok = true
+    })
+  } finally {
+    markPullEnd(ok && epoch === historyEpoch)
+  }
+}
+
+const pullSummariesAndDetailsInner = async (
+  epoch: number,
+  onComplete: () => void,
+): Promise<RemoteSummary[] | null> => {
   const localSummaries = await db.loadSessionSummaries()
   const deleted = getDeletedSessionIds()
   const pulled = await pullSummaries({ deletedIds: deleted }, fetch)
@@ -417,6 +433,8 @@ const doPullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
   if (toFetch.length > 0) {
     const remaining = new Set(toFetch)
     setPendingRemoteDetailCount(remaining.size)
+    let done = 0
+    setPullProgress(0, toFetch.length)
     try {
       await runWithConcurrency(toFetch, DETAIL_FETCH_CONCURRENCY, async (id) => {
         if (epoch !== historyEpoch) return
@@ -424,6 +442,8 @@ const doPullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
         if (!detail || epoch !== historyEpoch) return
         await db.saveSession(detail)
         remaining.delete(id)
+        done += 1
+        setPullProgress(done, toFetch.length)
       })
     } finally {
       setPendingRemoteDetailCount(epoch === historyEpoch ? remaining.size : 0)
@@ -438,6 +458,7 @@ const doPullSummariesAndDetails = async (): Promise<RemoteSummary[] | null> => {
       if (sessions.length > 0) schedulePush(sessions, fetch, 0)
     }
   }
+  onComplete()
   return pulled.summaries
 }
 
