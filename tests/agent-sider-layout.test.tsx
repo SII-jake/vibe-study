@@ -100,21 +100,29 @@ afterEach(() => {
 
 const q = (selector: string) => container.querySelector(selector) as HTMLElement | null
 
-/** 侧栏外壳上的三处标志：应用名、新建胶囊、底部设置 */
+/** 侧栏外壳上的布局标志：应用名、新建图标、底部设置。 */
 const shell = () => ({
   appName: q('[class*="appName"]')?.textContent?.trim() ?? null,
-  newChat: q('button[class*="newChat"]')?.textContent?.trim() ?? null,
+  newChat: q('button[aria-label="开启新对话"]'),
+  largeNewChat: q('button[class*="newChat"]'),
   settings: q('button[class*="settings"]')?.textContent?.trim() ?? null,
   hasListArea: q('[class*="listWrap"]') !== null,
 })
 
 describe('实验区侧栏用聊天侧栏那套骨架', () => {
-  it('桌面端有应用名、新建按钮与底部设置', () => {
+  it('桌面端新建入口改成收起按钮左侧的小图标', () => {
     useAgentStore.setState({ scopeID: 'p1', session: null })
     act(() => root.render(<AgentView />))
     const s = shell()
     expect(s.appName, '应用名位置要和聊天侧栏一致').toBe('vibe study')
-    expect(s.newChat, '新建按钮要用同一套文案').toBeTruthy()
+    expect(s.newChat, '新建入口要保留图标按钮').toBeTruthy()
+    expect(s.newChat?.textContent?.trim(), '图标按钮不应占用文案宽度').toBe('')
+    expect(s.largeNewChat, '不再显示占满侧栏宽度的新建按钮').toBeNull()
+    expect(s.newChat?.closest('[class*="topActions"]'), '新建图标应放在顶栏操作区').not.toBeNull()
+    // 两个 IconButton 都有 Tooltip 的触发容器，比较容器而非内部的 button
+    expect(s.newChat?.parentElement?.nextElementSibling, '新建图标恰好挨着收起按钮').toBe(
+      q('button[aria-label="收起边栏"]')?.parentElement,
+    )
     expect(s.settings, '底部要有设置入口').toBeTruthy()
     expect(s.hasListArea, '列表要有独立滚动区').toBe(true)
   })

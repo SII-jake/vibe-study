@@ -4,8 +4,6 @@ declare const styles: {
   readonly "top": string;
   readonly "topActions": string;
   readonly "appName": string;
-  readonly "newChat": string;
-  readonly "newChatIcon": string;
   readonly "searchWrap": string;
   readonly "searchBox": string;
   readonly "searchIcon": string;

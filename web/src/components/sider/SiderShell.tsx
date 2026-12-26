@@ -1,7 +1,7 @@
 /**
  * 侧栏外壳：聊天与实验区共用同一套骨架。
  *
- * 两边的侧栏原先各写一套：聊天是"应用名+收起按钮 → 胶囊新建 → 独立滚动列表 →
+ * 两边的侧栏原先各写一套：聊天是"应用名+操作图标 → 胶囊新建 → 独立滚动列表 →
  * 底部设置"，实验区只有一个方框新建按钮、整栏一起滚、没有应用名也没有设置，
  * 切换视图时有明显的"换了个应用"感（用户 2026-11-30）。
  *
@@ -52,6 +52,13 @@ export const SiderShell = ({
           {topAction}
           <IconButton
             size="m"
+            icon={<NewChatIcon />}
+            tooltip={t('newChat')}
+            tooltipPlacement="bottom"
+            onClick={onNewChat}
+          />
+          <IconButton
+            size="m"
             icon={<IconPanelLeftOutline16 />}
             tooltip={t('collapseSiderbarButton')}
             tooltipPlacement="bottom"
@@ -59,12 +66,6 @@ export const SiderShell = ({
           />
         </div>
       </div>
-      <button type="button" className={styles.newChat} onClick={onNewChat}>
-        <span className={styles.newChatIcon}>
-          <NewChatIcon />
-        </span>
-        {t('newChat')}
-      </button>
       {search}
       <div className={styles.listWrap}>
         <div className={styles.list}>{children}</div>

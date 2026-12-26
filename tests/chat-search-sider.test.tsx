@@ -203,6 +203,23 @@ describe('侧栏聊天搜索', () => {
     )
   })
 
+  it('新建会话使用顶栏小图标，不再占用大按钮；点击回到新对话', () => {
+    useChatStore.setState({ activeId: 's-a' })
+    act(() => {
+      root.render(<Sider />)
+    })
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="开启新对话"]')!
+    expect(button).toBeTruthy()
+    expect(button.textContent?.trim()).toBe('')
+    expect(button.closest('[class*="topActions"]')).not.toBeNull()
+    expect(container.querySelector('button[class*="newChat"]')).toBeNull()
+
+    act(() => {
+      button.click()
+    })
+    expect(useChatStore.getState().activeId).toBeNull()
+  })
+
   it('默认只显示搜索图标不显示输入框；点击展开并聚焦，Esc 收起并清空搜索', async () => {
     act(() => {
       root.render(<Sider />)

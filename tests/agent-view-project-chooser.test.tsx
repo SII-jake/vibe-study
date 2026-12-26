@@ -145,10 +145,10 @@ describe('项目选择不再平铺在正文里', () => {
     expect(projectTrigger(), '有真实会话时不该显示（项目已定）').toBeNull()
 
     // 点侧栏"新对话"进入草稿
-    const newBtn = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === NEW_CHAT_LABEL,
-    ) as HTMLButtonElement
-    expect(newBtn, '侧栏新建按钮应与聊天侧栏同一文案').toBeTruthy()
+    const newBtn = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${NEW_CHAT_LABEL}"]`,
+    )!
+    expect(newBtn, '侧栏新建图标保留同一提示文案').toBeTruthy()
     await act(async () => {
       newBtn.click()
       await Promise.resolve()
@@ -161,9 +161,9 @@ describe('项目选择不再平铺在正文里', () => {
   it('没选过项目也能经侧栏新建，正文给提示而不是死路', async () => {
     useAgentStore.setState({ projects, scopeID: '', session: null })
     act(() => root.render(<AgentView />))
-    const newBtn = [...container.querySelectorAll('button')].find(
-      (b) => b.textContent?.trim() === NEW_CHAT_LABEL,
-    ) as HTMLButtonElement
+    const newBtn = container.querySelector<HTMLButtonElement>(
+      `button[aria-label="${NEW_CHAT_LABEL}"]`,
+    )!
     await act(async () => {
       newBtn.click()
       await Promise.resolve()
